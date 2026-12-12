@@ -215,6 +215,15 @@ type ApprovalWebhookPayload = {
   preview_url: string;
 };
 
+type FreeFilmWebhookPayload = {
+  event_type: "free_film_request";
+  listing_url: string;
+  email: string;
+  name: string | null;
+  source: "landing";
+  requested_at: string;
+};
+
 export type WebhookNotice = {
   notice: string | null;
 };
@@ -263,7 +272,7 @@ function approvalNotice(
 async function postWebhook(
   url: string,
   secret: string,
-  payload: RenderWebhookPayload | ApprovalWebhookPayload,
+  payload: RenderWebhookPayload | ApprovalWebhookPayload | FreeFilmWebhookPayload,
 ): Promise<boolean> {
   try {
     const response = await fetch(url, {
@@ -487,4 +496,33 @@ export async function approveAndPitch(
     webhookDispatched: webhook.webhookDispatched,
     notice: webhook.notice,
   };
+}
+
+export type FreeFilmRequest = {
+  listing_url: string;
+  email: string;
+  name: string | null;
+};
+
+/**
+ * Forwards a public "free film" request from the landing page to Pivot.
+ * Nothing is written to Supabase: the request only exists if Pivot accepts it.
+ */
+export async function requestFreeFilm(
+  request: FreeFilmRequest,
+): Promise<{ ok: true } | { ok: false; reason: "unconfigured" | "rejected" }> {
+  const config = webhookConfig();
+  if (!config.ok) {
+    console.error("free film request dropped: Pivot webhook", config.reason);
+    return { ok: false, reason: "unconfigured" };
+  }
+  const accepted = await postWebhook(config.url, config.secret, {
+    event_type: "free_film_request",
+    listing_url: request.listing_url,
+    email: request.email,
+    name: request.name,
+    source: "landing",
+    requested_at: new Date().toISOString(),
+  });
+  return accepted ? { ok: true } : { ok: false, reason: "rejected" };
 }
