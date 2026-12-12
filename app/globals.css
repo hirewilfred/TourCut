@@ -1,0 +1,53 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: var(--font-outfit), ui-sans-serif, system-ui, sans-serif;
+  --font-display: var(--font-fraunces), "Iowan Old Style", Palatino, "Times New Roman", serif;
+  --color-ink: #120e0b;
+  --color-espresso: #1c1612;
+  --color-roast: #2a211c;
+  --color-bark: #3d3128;
+  --color-alabaster: #f6f1e8;
+  --color-ivory: #e6dccb;
+  --color-mist: #b7a89a;
+  --color-gold: #c6a36b;
+  --color-gold-bright: #ead3a4;
+  --color-sage: #9db8a2;
+  --color-rust: #d08b74;
+  --color-amber: #e0b15c;
+}
+
+@layer base {
+  html {
+    color-scheme: dark;
+    background: var(--color-ink);
+  }
+
+  body {
+    min-height: 100dvh;
+    background:
+      radial-gradient(ellipse 80% 50% at 50% -10%, rgba(198, 163, 107, 0.16), transparent 55%),
+      radial-gradient(ellipse 40% 30% at 100% 100%, rgba(198, 163, 107, 0.06), transparent 50%),
+      var(--color-ink);
+    color: var(--color-alabaster);
+    font-family: var(--font-sans);
+  }
+
+  ::selection {
+    background: #c6a36b;
+    color: #1a120c;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--color-gold-bright);
+    outline-offset: 3px;
+  }
+}
+
+@utility label-kicker {
+  font-size: 0.68rem;
+  font-weight: 560;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: var(--color-gold);
+}
