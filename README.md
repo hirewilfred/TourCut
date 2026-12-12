@@ -8,7 +8,7 @@ The UI follows the TourCut brand guide in [`brand/`](./brand/README.md): navy, c
 
 ## Routes
 
-- `/` is the public landing page for Airbnb hosts. Its "Get my free film" form posts to `/api/free-film`, which forwards the request to Pivot (`event_type: "free_film_request"`). Set `NEXT_PUBLIC_HERO_FILM_URL` to show a real film in the hero.
+- `/` is the public landing page for Airbnb hosts. Its "Get my free film" form posts to `/api/free-film`, which forwards the request to Pivot (`event_type: "free_film_request"`). The hero film and page photos come from `public/films/french-river/` (see `lib/showcase.ts`).
 - `/studio` is the studio desk (noindex, optionally gated by `STUDIO_PASSCODE`).
 - `/preview/[slug]` is the public preview page for hosts.
 

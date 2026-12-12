@@ -1,13 +1,14 @@
 import type { Metadata } from "next";
+import Image from "next/image";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { LogoMark } from "@/components/brand-logo";
-import { DuskScene } from "@/components/landing/dusk-scene";
 import { FreeFilmForm } from "@/components/landing/free-film-form";
 import { HeroFilm } from "@/components/landing/hero-film";
 import { Highlight, Kicker } from "@/components/landing/highlight";
 import { MobileCtaBar, SiteHeader } from "@/components/landing/site-header";
-import { DEFAULT_OFFER_PRICE } from "@/lib/constants";
+import { DEFAULT_CLOSING_TEXT, DEFAULT_OFFER_PRICE } from "@/lib/constants";
+import { SHOWCASE, type Still } from "@/lib/showcase";
 
 export const metadata: Metadata = {
   title: "TourCut — Cinematic listing films for Airbnb hosts",
@@ -43,6 +44,11 @@ export default function LandingPage() {
       <MobileCtaBar />
     </div>
   );
+}
+
+/** A still from the showcase film, filling its (relative) parent. */
+function Photo({ still, sizes, className = "" }: { still: Still; sizes: string; className?: string }) {
+  return <Image src={still.src} alt={still.alt} fill sizes={sizes} className={`object-cover ${className}`} />;
 }
 
 /* ───────────────────────── Hero ───────────────────────── */
@@ -199,11 +205,11 @@ function FilmFormatsVisual() {
   return (
     <div className="absolute inset-0 grid place-items-center p-6">
       <div className="flex items-end gap-4">
-        <div className="w-44 overflow-hidden rounded-xl ring-2 ring-white/15 sm:w-56">
-          <DuskScene className="aspect-video w-full" />
+        <div className="relative aspect-video w-44 overflow-hidden rounded-xl ring-2 ring-white/15 sm:w-56">
+          <Photo still={SHOWCASE.stills.aerialDusk} sizes="224px" />
         </div>
-        <div className="w-16 overflow-hidden rounded-xl ring-2 ring-white/15 sm:w-20">
-          <DuskScene className="aspect-[9/16] w-full" />
+        <div className="relative aspect-[9/16] w-16 overflow-hidden rounded-xl ring-2 ring-white/15 sm:w-20">
+          <Photo still={SHOWCASE.stills.greatRoom} sizes="80px" />
         </div>
       </div>
       <span className="absolute bottom-4 left-4 rounded-full bg-white/10 px-3 py-1 text-[0.65rem] font-semibold uppercase tracking-[0.16em] text-white">
@@ -216,9 +222,12 @@ function FilmFormatsVisual() {
 function RoomsVisual() {
   const rooms = ["Living room", "Kitchen", "Primary bedroom", "Bedroom 2", "Washroom"];
   return (
+    <div className="absolute inset-0">
+      <Photo still={SHOWCASE.stills.primaryBedroom} sizes="(min-width: 768px) 50vw, 100vw" />
+      <div aria-hidden="true" className="absolute inset-0 bg-navy-deep/70" />
     <div className="absolute inset-0 flex flex-col justify-center gap-2 px-6 py-4 sm:px-8">
       {rooms.map((room, i) => (
-        <div key={room} className="flex items-center gap-3 rounded-xl bg-white/[0.06] px-4 py-2">
+        <div key={room} className="flex items-center gap-3 rounded-xl bg-navy-deep/60 px-4 py-2 backdrop-blur-sm">
           <span
             aria-hidden="true"
             className="grid h-5 w-5 shrink-0 place-items-center rounded-full bg-aqua text-[0.65rem] font-bold text-navy-deep"
@@ -232,16 +241,17 @@ function RoomsVisual() {
         </div>
       ))}
     </div>
+    </div>
   );
 }
 
 function ClosingLineVisual() {
   return (
     <div className="absolute inset-0">
-      <DuskScene className="h-full w-full" />
+      <Photo still={SHOWCASE.stills.duskExterior} sizes="(min-width: 768px) 50vw, 100vw" />
       <div className="absolute inset-0 grid place-items-center bg-navy-deep/45 p-6 text-center">
         <div>
-          <p className="text-2xl font-bold text-white drop-shadow sm:text-3xl">Book the lake house.</p>
+          <p className="text-2xl font-bold text-white drop-shadow sm:text-3xl">{DEFAULT_CLOSING_TEXT}</p>
           <p className="mt-2 text-xs font-semibold uppercase tracking-[0.2em] text-sand/90">
             Your line · your property
           </p>
@@ -263,8 +273,8 @@ function PreviewVisual() {
             tourcut…/preview/your-listing
           </span>
         </div>
-        <div className="relative">
-          <DuskScene className="aspect-video w-full" />
+        <div className="relative aspect-video">
+          <Photo still={SHOWCASE.stills.hotTub} sizes="384px" />
           <span className="absolute right-2 top-2 flex items-center gap-1 rounded bg-navy-deep/60 px-1.5 py-0.5 text-[0.55rem] font-semibold text-white/90">
             <LogoMark className="h-3 w-3" /> PREVIEW
           </span>
@@ -313,17 +323,16 @@ function HowItWorks() {
               Fetch
             </span>
           </div>
-          <div className="mt-6 grid grid-cols-4 gap-2 sm:grid-cols-6">
-            {PHOTO_TILES.map((tile, i) => (
-              <div
-                key={i}
-                className="aspect-[4/3] rounded-lg"
-                style={{ background: tile }}
-                aria-hidden="true"
-              />
+          <div className="mt-6 grid grid-cols-4 gap-2">
+            {LISTING_PHOTOS.map((still) => (
+              <div key={still.src} className="relative aspect-[4/3] overflow-hidden rounded-lg">
+                <Photo still={still} sizes="(min-width: 768px) 200px, 25vw" />
+              </div>
             ))}
           </div>
-          <p className="mt-4 text-center text-xs text-slate">Listing photos found · ready to cut</p>
+          <p className="mt-4 text-center text-xs text-slate">
+            {LISTING_PHOTOS.length} listing photos found · ready to cut
+          </p>
         </div>
       </div>
 
@@ -347,20 +356,16 @@ function HowItWorks() {
   );
 }
 
-// Abstract "photo" tiles: warm interiors, dusk exteriors, lake blues.
-const PHOTO_TILES = [
-  "linear-gradient(160deg,#F7C98B,#C8584F)",
-  "linear-gradient(160deg,#E9D8C0,#A9865F)",
-  "linear-gradient(160deg,#0B2540,#C8584F)",
-  "linear-gradient(160deg,#F5EDE1,#CDB79A)",
-  "linear-gradient(160deg,#9BB7C9,#2B4A6A)",
-  "linear-gradient(160deg,#F2B880,#7A4A5A)",
-  "linear-gradient(160deg,#DCC8AE,#8C6A4B)",
-  "linear-gradient(160deg,#1B2A44,#F59A6B)",
-  "linear-gradient(160deg,#EFE4D2,#B89B7A)",
-  "linear-gradient(160deg,#00C2B8,#0B2540)",
-  "linear-gradient(160deg,#F7C98B,#5B3A2A)",
-  "linear-gradient(160deg,#E6E8EB,#93A3B8)",
+// Stills from the French River film stand in for a listing's photo set.
+const LISTING_PHOTOS: Still[] = [
+  SHOWCASE.stills.aerialDusk,
+  SHOWCASE.stills.greatRoom,
+  SHOWCASE.stills.primaryBedroom,
+  SHOWCASE.stills.loftBedroom,
+  SHOWCASE.stills.washroom,
+  SHOWCASE.stills.coffee,
+  SHOWCASE.stills.hotTub,
+  SHOWCASE.stills.duskExterior,
 ];
 
 /* ───────────────────────── Compare ───────────────────────── */
@@ -665,7 +670,7 @@ function Faq() {
 function GetStarted() {
   return (
     <section id="get-started" className="relative scroll-mt-16 overflow-hidden bg-navy-deep px-4 py-24 sm:px-6 lg:px-8">
-      <DuskScene className="absolute inset-0 h-full w-full opacity-55" />
+      <Image src={SHOWCASE.stills.aerialDusk.src} alt="" fill sizes="100vw" className="object-cover opacity-60" />
       <div aria-hidden="true" className="absolute inset-0 bg-gradient-to-b from-navy-deep/80 via-navy-deep/60 to-navy-deep/90" />
       <div className="relative mx-auto max-w-3xl text-center text-white">
         <h2 className="text-4xl font-bold leading-[1.1] tracking-tight sm:text-6xl">
