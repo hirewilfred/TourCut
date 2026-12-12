@@ -23,6 +23,13 @@
   --color-coral-light: #ff7a70; /* hover state for coral */
   --color-fog: #93a3b8; /* tertiary text on navy */
 
+  /* Light-surface shades for the public landing page (on sand / white) */
+  --color-cream: #fbf7f1; /* cards on sand */
+  --color-sand-deep: #eadfcc; /* borders and dividers on sand */
+  --color-slate: #4f5d6e; /* body copy on sand: 5.4:1 */
+  --color-coral-ink: #c8302c; /* coral TEXT on light surfaces: 4.6:1 on sand (brand coral is 2.8:1) */
+  --color-aqua-ink: #00776f; /* aqua TEXT on light surfaces: 4.7:1 on sand */
+
   /* Functional status colors (not brand accents) */
   --color-amber: #f5b84d; /* in progress */
   --color-danger: #ff8a80; /* errors */

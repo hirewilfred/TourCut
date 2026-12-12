@@ -10,10 +10,9 @@ const montserrat = Montserrat({
 });
 
 export const metadata: Metadata = {
-  title: "TourCut — Hospitality & Property Films",
+  title: "TourCut — Cinematic listing films for Airbnb hosts",
   description:
-    "Commission cinematic Airbnb listing films. TourCut is the studio desk, powered by Pivot.",
-  robots: { index: false, follow: false },
+    "Paste your Airbnb link and get a cinematic walkthrough film cut from your listing photos. No videographer, no shoot day. Your first film is free.",
   applicationName: "TourCut",
 };
 

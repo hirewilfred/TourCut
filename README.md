@@ -6,6 +6,12 @@ Hospitality & property films, powered by Pivot. TourCut is the studio desk: comm
 
 The UI follows the TourCut brand guide in [`brand/`](./brand/README.md): navy, coral and aqua on Montserrat, with the house, play-button and swoosh logo in `components/brand-logo.tsx`.
 
+## Routes
+
+- `/` is the public landing page for Airbnb hosts. Its "Get my free film" form posts to `/api/free-film`, which forwards the request to Pivot (`event_type: "free_film_request"`). Set `NEXT_PUBLIC_HERO_FILM_URL` to show a real film in the hero.
+- `/studio` is the studio desk (noindex, optionally gated by `STUDIO_PASSCODE`).
+- `/preview/[slug]` is the public preview page for hosts.
+
 ## Studio
 
 - **New film commission** accepts one or more `https://` Airbnb URLs (one per line), a closing line, a bedrooms-and-washrooms toggle, and optional creative notes.
