@@ -1,8 +1,15 @@
 export const LISTING_TYPES = ["airbnb", "real_estate"] as const;
 export const JOB_STATUSES = ["queued", "processing", "ready", "failed"] as const;
+export const APPROVAL_STATUSES = [
+  "pending",
+  "approved",
+  "pitch_drafted",
+  "sent",
+] as const;
 
 export type ListingType = (typeof LISTING_TYPES)[number];
 export type JobStatus = (typeof JOB_STATUSES)[number];
+export type ApprovalStatus = (typeof APPROVAL_STATUSES)[number];
 
 export type ListingVideoJob = {
   id: string;
@@ -21,6 +28,15 @@ export type ListingVideoJob = {
   created_at: string;
   updated_at: string;
   completed_at: string | null;
+  approval_status: ApprovalStatus;
+  approved_at: string | null;
+  preview_slug: string | null;
+  host_name: string | null;
+  host_email: string | null;
+  host_source: string | null;
+  offer_price: string;
+  pitch_notes: string | null;
+  pitch_drafted_at: string | null;
 };
 
 export type Commission = {

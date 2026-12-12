@@ -1,9 +1,14 @@
 export const DEFAULT_CLOSING_TEXT = "Your next getaway starts here.";
+export const DEFAULT_OFFER_PRICE = "$249 CAD";
 
 export const MAX_LISTINGS_PER_COMMISSION = 20;
 export const MAX_CLOSING_TEXT = 180;
 export const MAX_NOTES = 2000;
 export const MAX_URL_LENGTH = 2000;
+export const MAX_HOST_NAME = 160;
+export const MAX_HOST_EMAIL = 254;
+export const MAX_OFFER_PRICE = 80;
+export const MAX_PITCH_NOTES = 2000;
 
 export const SUPABASE_URL_FALLBACK = "https://mhkercoydgobtbpyuxqr.supabase.co";
 export const SUPABASE_PUBLISHABLE_KEY_FALLBACK =

@@ -66,6 +66,12 @@ export function Studio({ passcodeRequired }: StudioProps) {
     return () => window.clearInterval(interval);
   }, [watching, load]);
 
+  function onJobUpdated(updated: ListingVideoJob) {
+    setJobs((current) =>
+      (current ?? []).map((job) => (job.id === updated.id ? updated : job)),
+    );
+  }
+
   function onQueued(created: ListingVideoJob[], nextNotice: string | null) {
     setNotice(nextNotice);
     setJobs((current) => {
@@ -113,6 +119,7 @@ export function Studio({ passcodeRequired }: StudioProps) {
         refreshing={refreshing}
         watching={watching}
         onRefresh={() => void load("manual")}
+        onJobUpdated={onJobUpdated}
       />
     </div>
   );
