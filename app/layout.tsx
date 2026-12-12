@@ -1,17 +1,12 @@
 import type { Metadata, Viewport } from "next";
-import { Fraunces, Outfit } from "next/font/google";
+import { Montserrat } from "next/font/google";
 import "./globals.css";
 
-const fraunces = Fraunces({
+// Brand typeface (variable font: Regular, Medium, SemiBold and Bold all load from one file).
+const montserrat = Montserrat({
   subsets: ["latin"],
   display: "swap",
-  variable: "--font-fraunces",
-});
-
-const outfit = Outfit({
-  subsets: ["latin"],
-  display: "swap",
-  variable: "--font-outfit",
+  variable: "--font-montserrat",
 });
 
 export const metadata: Metadata = {
@@ -23,7 +18,7 @@ export const metadata: Metadata = {
 };
 
 export const viewport: Viewport = {
-  themeColor: "#120e0b",
+  themeColor: "#0b2540",
   colorScheme: "dark",
   width: "device-width",
   initialScale: 1,
@@ -37,9 +32,9 @@ export default function RootLayout({
   return (
     <html
       lang="en"
-      className={`${fraunces.variable} ${outfit.variable} h-full antialiased`}
+      className={`${montserrat.variable} h-full antialiased`}
     >
-      <body className="min-h-dvh font-sans text-alabaster">{children}</body>
+      <body className="min-h-dvh font-sans text-white">{children}</body>
     </html>
   );
 }

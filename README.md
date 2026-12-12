@@ -2,6 +2,10 @@
 
 Hospitality & property films, powered by Pivot. TourCut is the studio desk: commission an Airbnb listing film, then watch the reel move through the live queue.
 
+## Brand
+
+The UI follows the TourCut brand guide in [`brand/`](./brand/README.md): navy, coral and aqua on Montserrat, with the house, play-button and swoosh logo in `components/brand-logo.tsx`.
+
 ## Studio
 
 - **New film commission** accepts one or more `https://` Airbnb URLs (one per line), a closing line, a bedrooms-and-washrooms toggle, and optional creative notes.

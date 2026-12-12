@@ -1,53 +1,64 @@
 @import "tailwindcss";
 
+/*
+ * TourCut brand tokens — see brand/README.md.
+ * Brand palette: Navy #0B2540, Coral #FF4D4D, Aqua #00C2B8,
+ * Sand #F5EDE1, Mist #E6E8EB, White #FFFFFF. Typeface: Montserrat.
+ * The studio runs on the reversed (navy) logo treatment.
+ */
 @theme {
-  --font-sans: var(--font-outfit), ui-sans-serif, system-ui, sans-serif;
-  --font-display: var(--font-fraunces), "Iowan Old Style", Palatino, "Times New Roman", serif;
-  --color-ink: #120e0b;
-  --color-espresso: #1c1612;
-  --color-roast: #2a211c;
-  --color-bark: #3d3128;
-  --color-alabaster: #f6f1e8;
-  --color-ivory: #e6dccb;
-  --color-mist: #b7a89a;
-  --color-gold: #c6a36b;
-  --color-gold-bright: #ead3a4;
-  --color-sage: #9db8a2;
-  --color-rust: #d08b74;
-  --color-amber: #e0b15c;
+  --font-sans: var(--font-montserrat), ui-sans-serif, system-ui, sans-serif;
+  --font-display: var(--font-montserrat), ui-sans-serif, system-ui, sans-serif;
+
+  /* Brand core */
+  --color-navy: #0b2540;
+  --color-coral: #ff4d4d;
+  --color-aqua: #00c2b8;
+  --color-sand: #f5ede1;
+  --color-mist: #e6e8eb;
+
+  /* UI support shades derived from the brand core */
+  --color-navy-deep: #071b2f; /* page background */
+  --color-navy-line: #1e3d5c; /* hairlines and quiet borders on navy */
+  --color-coral-light: #ff7a70; /* hover state for coral */
+  --color-fog: #93a3b8; /* tertiary text on navy */
+
+  /* Functional status colors (not brand accents) */
+  --color-amber: #f5b84d; /* in progress */
+  --color-danger: #ff8a80; /* errors */
 }
 
 @layer base {
   html {
     color-scheme: dark;
-    background: var(--color-ink);
+    background: var(--color-navy-deep);
   }
 
   body {
     min-height: 100dvh;
     background:
-      radial-gradient(ellipse 80% 50% at 50% -10%, rgba(198, 163, 107, 0.16), transparent 55%),
-      radial-gradient(ellipse 40% 30% at 100% 100%, rgba(198, 163, 107, 0.06), transparent 50%),
-      var(--color-ink);
-    color: var(--color-alabaster);
+      radial-gradient(ellipse 80% 50% at 50% -10%, rgba(255, 77, 77, 0.12), transparent 55%),
+      radial-gradient(ellipse 40% 30% at 100% 100%, rgba(0, 194, 184, 0.07), transparent 50%),
+      var(--color-navy-deep);
+    color: var(--color-white);
     font-family: var(--font-sans);
   }
 
   ::selection {
-    background: #c6a36b;
-    color: #1a120c;
+    background: var(--color-coral);
+    color: var(--color-navy-deep);
   }
 
   :focus-visible {
-    outline: 2px solid var(--color-gold-bright);
+    outline: 2px solid var(--color-aqua);
     outline-offset: 3px;
   }
 }
 
 @utility label-kicker {
   font-size: 0.68rem;
-  font-weight: 560;
+  font-weight: 600;
   letter-spacing: 0.18em;
   text-transform: uppercase;
-  color: var(--color-gold);
+  color: var(--color-coral);
 }

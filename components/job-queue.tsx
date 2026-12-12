@@ -41,24 +41,24 @@ export function JobQueue({
   const visible = (jobs ?? []).filter((job) => matches(job, filter));
 
   return (
-    <section aria-label="Live studio queue" className="border border-gold/25 bg-espresso/70 p-5 sm:p-7">
+    <section aria-label="Live studio queue" className="border border-coral/25 bg-navy/70 p-5 sm:p-7">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <div className="flex items-baseline gap-4">
-            <p className="font-display text-2xl italic text-gold">02</p>
+            <p className="font-display text-2xl font-bold text-coral">02</p>
             <p className="label-kicker">Queue</p>
           </div>
-          <h2 className="mt-2 font-display text-4xl leading-none text-alabaster">
+          <h2 className="mt-2 font-display font-bold text-4xl leading-none text-white">
             Live studio queue
           </h2>
         </div>
         <div className="flex items-center gap-3">
-          <p className="text-[0.68rem] uppercase tracking-[0.16em] text-mist">
+          <p className="text-[0.68rem] uppercase tracking-[0.16em] text-fog">
             {watching ? (
-              <span className="inline-flex items-center gap-2 text-gold">
+              <span className="inline-flex items-center gap-2 text-coral">
                 <span className="relative flex h-2 w-2">
-                  <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-gold/70 motion-reduce:hidden" />
-                  <span className="relative inline-flex h-2 w-2 rounded-full bg-gold" />
+                  <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-coral/70 motion-reduce:hidden" />
+                  <span className="relative inline-flex h-2 w-2 rounded-full bg-coral" />
                 </span>
                 Live
               </span>
@@ -70,7 +70,7 @@ export function JobQueue({
             type="button"
             onClick={onRefresh}
             aria-busy={refreshing}
-            className="inline-flex min-h-11 items-center gap-2 border border-gold/40 px-3 text-xs font-semibold uppercase tracking-[0.16em] text-gold hover:border-gold hover:bg-gold/10"
+            className="inline-flex min-h-11 items-center gap-2 border border-coral/40 px-3 text-xs font-semibold uppercase tracking-[0.16em] text-coral hover:border-coral hover:bg-coral/10"
           >
             <RefreshIcon spinning={refreshing} />
             Refresh
@@ -96,24 +96,24 @@ export function JobQueue({
               onClick={() => setFilter(tab.id)}
               className={`inline-flex min-h-10 shrink-0 items-center gap-2 border px-3 text-xs font-semibold uppercase tracking-[0.14em] ${
                 selected
-                  ? "border-gold bg-gold text-ink"
-                  : "border-gold/25 text-ivory/80 hover:border-gold/60"
+                  ? "border-coral bg-coral text-navy-deep"
+                  : "border-coral/25 text-mist/80 hover:border-coral/60"
               }`}
             >
               {tab.label}
-              <span className={selected ? "text-ink/70" : "text-mist"}>{count}</span>
+              <span className={selected ? "text-navy-deep/70" : "text-fog"}>{count}</span>
             </button>
           );
         })}
       </div>
 
       {notice ? (
-        <p role="status" className="mt-5 border border-gold/30 bg-gold/10 px-3 py-3 text-sm leading-6 text-ivory">
+        <p role="status" className="mt-5 border border-coral/30 bg-coral/10 px-3 py-3 text-sm leading-6 text-mist">
           {notice}
         </p>
       ) : null}
       {error ? (
-        <p role="alert" className="mt-5 border border-rust/40 bg-rust/10 px-3 py-3 text-sm text-ivory">
+        <p role="alert" className="mt-5 border border-danger/40 bg-danger/10 px-3 py-3 text-sm text-mist">
           {error}
         </p>
       ) : null}
@@ -157,20 +157,20 @@ function EmptyState({
           : { title: "The bay is clear.", body: "New commissions appear at the top of the queue." };
 
   return (
-    <div className="border border-dashed border-gold/30 px-4 py-10 text-center">
-      <p className="font-display text-3xl text-alabaster">{copy.title}</p>
-      <p className="mx-auto mt-2 max-w-sm text-sm leading-6 text-mist">{copy.body}</p>
+    <div className="border border-dashed border-coral/30 px-4 py-10 text-center">
+      <p className="font-display font-bold text-3xl text-white">{copy.title}</p>
+      <p className="mx-auto mt-2 max-w-sm text-sm leading-6 text-fog">{copy.body}</p>
     </div>
   );
 }
 
 function SkeletonCard() {
   return (
-    <div className="animate-pulse border border-gold/15 bg-ink/40 p-5 motion-reduce:animate-none">
-      <div className="h-3 w-20 bg-bark" />
-      <div className="mt-4 h-8 w-2/3 bg-bark" />
-      <div className="mt-3 h-3 w-1/3 bg-bark/80" />
-      <div className="mt-5 aspect-video bg-bark/70" />
+    <div className="animate-pulse border border-coral/15 bg-navy-deep/40 p-5 motion-reduce:animate-none">
+      <div className="h-3 w-20 bg-navy-line" />
+      <div className="mt-4 h-8 w-2/3 bg-navy-line" />
+      <div className="mt-3 h-3 w-1/3 bg-navy-line/80" />
+      <div className="mt-5 aspect-video bg-navy-line/70" />
     </div>
   );
 }

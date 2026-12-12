@@ -74,16 +74,16 @@ export function CommissionForm({ onQueued }: CommissionFormProps) {
   return (
     <form
       onSubmit={onSubmit}
-      className="border border-gold/30 bg-espresso/90 p-5 sm:p-7"
+      className="border border-coral/30 bg-navy/90 p-5 sm:p-7"
     >
       <div className="flex items-baseline justify-between gap-4">
-        <p className="font-display text-2xl italic text-gold">01</p>
+        <p className="font-display text-2xl font-bold text-coral">01</p>
         <p className="label-kicker">Commission</p>
       </div>
-      <h1 className="mt-2 font-display text-4xl leading-[1.05] text-alabaster sm:text-5xl">
+      <h1 className="mt-2 font-display font-bold text-4xl leading-[1.05] text-white sm:text-5xl">
         New film commission
       </h1>
-      <p className="mt-3 max-w-md text-sm leading-6 text-ivory/80">
+      <p className="mt-3 max-w-md text-sm leading-6 text-mist/80">
         Paste one or more Airbnb listings. Pivot cuts the walkthrough, grades
         the stills, and returns a finished reel to this bay.
       </p>
@@ -94,10 +94,10 @@ export function CommissionForm({ onQueued }: CommissionFormProps) {
           <button
             type="button"
             aria-pressed="true"
-            className="min-h-24 border border-gold bg-gold/10 px-3 py-3 text-left"
+            className="min-h-24 border border-coral bg-coral/10 px-3 py-3 text-left"
           >
             <span className="label-kicker">Active</span>
-            <span className="mt-2 block font-display text-3xl leading-none text-alabaster">
+            <span className="mt-2 block font-display font-bold text-3xl leading-none text-white">
               Airbnb
             </span>
           </button>
@@ -105,14 +105,14 @@ export function CommissionForm({ onQueued }: CommissionFormProps) {
             type="button"
             disabled
             aria-disabled="true"
-            className="min-h-24 cursor-not-allowed border border-gold/20 bg-ink/40 px-3 py-3 text-left opacity-70"
+            className="min-h-24 cursor-not-allowed border border-coral/20 bg-navy-deep/40 px-3 py-3 text-left opacity-70"
           >
-            <span className="text-[0.68rem] font-medium uppercase tracking-[0.18em] text-mist">
+            <span className="text-[0.68rem] font-medium uppercase tracking-[0.18em] text-fog">
               Coming soon
             </span>
-            <span className="mt-2 block font-display text-[1.65rem] leading-none text-ivory/80">
+            <span className="mt-2 block font-display font-bold text-[1.65rem] leading-none text-mist/80">
               Real Estate
-              <span className="mt-1 block text-lg text-mist">/ MLS</span>
+              <span className="mt-1 block text-lg text-fog">/ MLS</span>
             </span>
           </button>
         </div>
@@ -133,9 +133,9 @@ export function CommissionForm({ onQueued }: CommissionFormProps) {
           }}
           spellCheck={false}
           placeholder={"https://www.airbnb.com/rooms/12345678\nhttps://www.airbnb.co.uk/rooms/87654321"}
-          className="mt-2 w-full resize-y border border-gold/30 bg-ink px-3 py-3 text-sm leading-6 text-alabaster outline-none placeholder:text-mist/60"
+          className="mt-2 w-full resize-y border border-coral/30 bg-navy-deep px-3 py-3 text-sm leading-6 text-white outline-none placeholder:text-fog/60"
         />
-        <span className="mt-2 block text-xs leading-5 text-mist">
+        <span className="mt-2 block text-xs leading-5 text-fog">
           One URL per line. Each must be https:// on an airbnb.* host.
         </span>
       </label>
@@ -143,7 +143,7 @@ export function CommissionForm({ onQueued }: CommissionFormProps) {
       <label className="mt-6 block">
         <span className="flex items-center justify-between gap-3">
           <span className="label-kicker">Closing on-screen text</span>
-          <span className="text-xs text-mist">
+          <span className="text-xs text-fog">
             {closingText.trim().length}/{MAX_CLOSING_TEXT}
           </span>
         </span>
@@ -153,14 +153,14 @@ export function CommissionForm({ onQueued }: CommissionFormProps) {
           maxLength={MAX_CLOSING_TEXT}
           value={closingText}
           onChange={(event) => setClosingText(event.target.value)}
-          className="mt-2 w-full border border-gold/30 bg-ink px-3 py-3 text-sm text-alabaster outline-none"
+          className="mt-2 w-full border border-coral/30 bg-navy-deep px-3 py-3 text-sm text-white outline-none"
         />
       </label>
 
-      <div className="mt-6 flex items-start justify-between gap-4 border border-gold/20 bg-ink/40 px-3 py-3">
+      <div className="mt-6 flex items-start justify-between gap-4 border border-coral/20 bg-navy-deep/40 px-3 py-3">
         <div>
-          <p className="text-sm text-alabaster">Include all bedrooms &amp; washrooms</p>
-          <p className="mt-1 text-xs leading-5 text-mist">
+          <p className="text-sm text-white">Include all bedrooms &amp; washrooms</p>
+          <p className="mt-1 text-xs leading-5 text-fog">
             {includeAllRooms
               ? "Every bedroom and washroom is in the cut."
               : "The cut stays on the hero spaces."}
@@ -173,11 +173,11 @@ export function CommissionForm({ onQueued }: CommissionFormProps) {
           aria-label="Include all bedrooms and washrooms"
           onClick={() => setIncludeAllRooms((value) => !value)}
           className={`relative mt-0.5 h-7 w-12 shrink-0 border ${
-            includeAllRooms ? "border-gold bg-gold/20" : "border-mist/40 bg-ink"
+            includeAllRooms ? "border-coral bg-coral/20" : "border-fog/40 bg-navy-deep"
           }`}
         >
           <span
-            className={`absolute top-0.5 h-5 w-5 bg-gold transition-transform ${
+            className={`absolute left-0 top-0.5 h-5 w-5 bg-coral transition-transform ${
               includeAllRooms ? "translate-x-6" : "translate-x-0.5"
             }`}
           />
@@ -187,7 +187,7 @@ export function CommissionForm({ onQueued }: CommissionFormProps) {
       <label className="mt-6 block">
         <span className="flex items-center justify-between gap-3">
           <span className="label-kicker">Creative notes</span>
-          <span className="text-xs text-mist">Optional</span>
+          <span className="text-xs text-fog">Optional</span>
         </span>
         <textarea
           name="notes"
@@ -196,15 +196,15 @@ export function CommissionForm({ onQueued }: CommissionFormProps) {
           value={notes}
           onChange={(event) => setNotes(event.target.value)}
           placeholder="Warm grade, unhurried pacing, no voiceover."
-          className="mt-2 w-full resize-y border border-gold/30 bg-ink px-3 py-3 text-sm leading-6 text-alabaster outline-none placeholder:text-mist/60"
+          className="mt-2 w-full resize-y border border-coral/30 bg-navy-deep px-3 py-3 text-sm leading-6 text-white outline-none placeholder:text-fog/60"
         />
       </label>
 
       {error ? (
-        <div role="alert" className="mt-5 border border-rust/40 bg-rust/10 px-3 py-3 text-sm text-ivory">
+        <div role="alert" className="mt-5 border border-danger/40 bg-danger/10 px-3 py-3 text-sm text-mist">
           <p>{error}</p>
           {details.length > 0 ? (
-            <ul className="mt-2 list-disc space-y-1 pl-4 text-rust">
+            <ul className="mt-2 list-disc space-y-1 pl-4 text-danger">
               {details.map((detail) => (
                 <li key={detail}>{detail}</li>
               ))}
@@ -216,7 +216,7 @@ export function CommissionForm({ onQueued }: CommissionFormProps) {
       <button
         type="submit"
         disabled={pending}
-        className="mt-6 inline-flex min-h-12 w-full items-center justify-center bg-gold px-5 text-sm font-semibold uppercase tracking-[0.16em] text-ink transition hover:bg-gold-bright disabled:cursor-not-allowed disabled:opacity-60"
+        className="mt-6 inline-flex min-h-12 w-full items-center justify-center bg-coral px-5 text-sm font-semibold uppercase tracking-[0.16em] text-navy-deep transition hover:bg-coral-light disabled:cursor-not-allowed disabled:opacity-60"
       >
         {pending ? "Queuing…" : "Queue film"}
       </button>

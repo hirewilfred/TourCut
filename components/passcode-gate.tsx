@@ -36,12 +36,12 @@ export function PasscodeGate() {
   }
 
   return (
-    <section className="mx-auto max-w-md border border-gold/30 bg-espresso/90 px-6 py-10 shadow-[0_30px_80px_rgba(0,0,0,0.35)] sm:px-10">
+    <section className="mx-auto max-w-md border border-coral/30 bg-navy/90 px-6 py-10 shadow-[0_30px_80px_rgba(0,0,0,0.35)] sm:px-10">
       <p className="label-kicker">Private cutting room</p>
-      <h1 className="mt-3 font-display text-4xl leading-tight text-alabaster sm:text-5xl">
+      <h1 className="mt-3 font-display font-bold text-4xl leading-tight text-white sm:text-5xl">
         The studio is locked.
       </h1>
-      <p className="mt-4 text-sm leading-6 text-ivory/80">
+      <p className="mt-4 text-sm leading-6 text-mist/80">
         Enter the passcode to commission films and watch the live queue.
       </p>
       <form onSubmit={onSubmit} className="mt-8 space-y-4">
@@ -55,19 +55,19 @@ export function PasscodeGate() {
             required
             value={passcode}
             onChange={(event) => setPasscode(event.target.value)}
-            className="mt-2 w-full border border-gold/35 bg-ink px-3 py-3 text-base text-alabaster outline-none placeholder:text-mist/70"
+            className="mt-2 w-full border border-coral/35 bg-navy-deep px-3 py-3 text-base text-white outline-none placeholder:text-fog/70"
             placeholder="Studio passcode"
           />
         </label>
         {error ? (
-          <p role="alert" className="text-sm text-rust">
+          <p role="alert" className="text-sm text-danger">
             {error}
           </p>
         ) : null}
         <button
           type="submit"
           disabled={pending || passcode.length === 0}
-          className="inline-flex min-h-12 w-full items-center justify-center bg-gold px-5 text-sm font-semibold uppercase tracking-[0.16em] text-ink transition hover:bg-gold-bright disabled:cursor-not-allowed disabled:opacity-60"
+          className="inline-flex min-h-12 w-full items-center justify-center bg-coral px-5 text-sm font-semibold uppercase tracking-[0.16em] text-navy-deep transition hover:bg-coral-light disabled:cursor-not-allowed disabled:opacity-60"
         >
           {pending ? "Checking…" : "Unlock"}
         </button>
