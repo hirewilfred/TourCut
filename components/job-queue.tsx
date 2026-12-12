@@ -25,6 +25,7 @@ type JobQueueProps = {
   refreshing: boolean;
   watching: boolean;
   onRefresh: () => void;
+  onJobUpdated: (job: ListingVideoJob) => void;
 };
 
 export function JobQueue({
@@ -34,6 +35,7 @@ export function JobQueue({
   refreshing,
   watching,
   onRefresh,
+  onJobUpdated,
 }: JobQueueProps) {
   const [filter, setFilter] = useState<QueueFilter>("all");
   const visible = (jobs ?? []).filter((job) => matches(job, filter));
@@ -125,7 +127,9 @@ export function JobQueue({
         ) : visible.length === 0 ? (
           <EmptyState filter={filter} hasJobs={jobs.length > 0} />
         ) : (
-          visible.map((job) => <JobCard key={job.id} job={job} />)
+          visible.map((job) => (
+            <JobCard key={job.id} job={job} onJobUpdated={onJobUpdated} />
+          ))
         )}
       </div>
     </section>

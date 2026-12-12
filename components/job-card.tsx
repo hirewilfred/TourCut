@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { ApprovePitch } from "@/components/approve-pitch";
 import {
   downloadFilename,
   formatDuration,
@@ -10,7 +11,7 @@ import {
   safeHttpUrl,
   shortListingUrl,
 } from "@/lib/format";
-import type { JobStatus, ListingVideoJob } from "@/lib/types";
+import type { ApprovalStatus, JobStatus, ListingVideoJob } from "@/lib/types";
 
 const STATUS_LABEL: Record<JobStatus, string> = {
   queued: "Queued",
@@ -26,7 +27,27 @@ const STATUS_CLASS: Record<JobStatus, string> = {
   failed: "border-rust/40 bg-rust/10 text-rust",
 };
 
-export function JobCard({ job }: { job: ListingVideoJob }) {
+const APPROVAL_LABEL: Record<ApprovalStatus, string> = {
+  pending: "Pending Review",
+  approved: "Approved",
+  pitch_drafted: "Pitch Drafted",
+  sent: "Sent",
+};
+
+const APPROVAL_CLASS: Record<ApprovalStatus, string> = {
+  pending: "border-gold/40 bg-gold/10 text-gold",
+  approved: "border-sage/40 bg-sage/10 text-sage",
+  pitch_drafted: "border-amber/40 bg-amber/10 text-amber",
+  sent: "border-gold-bright/40 bg-gold-bright/10 text-gold-bright",
+};
+
+export function JobCard({
+  job,
+  onJobUpdated,
+}: {
+  job: ListingVideoJob;
+  onJobUpdated: (job: ListingVideoJob) => void;
+}) {
   const heading = jobHeading(job);
   const listingUrl = safeHttpUrl(job.listing_url);
   const videoUrl = safeHttpUrl(job.video_url);
@@ -61,17 +82,26 @@ export function JobCard({ job }: { job: ListingVideoJob }) {
   return (
     <article className="border border-gold/25 bg-ink/50 p-4 sm:p-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <span
-          className={`inline-flex items-center gap-2 border px-2.5 py-1 text-[0.68rem] font-semibold uppercase tracking-[0.16em] ${STATUS_CLASS[job.status]}`}
-        >
-          {job.status === "processing" ? (
-            <span className="relative flex h-1.5 w-1.5">
-              <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-amber motion-reduce:hidden" />
-              <span className="relative inline-flex h-1.5 w-1.5 rounded-full bg-current" />
+        <div className="flex flex-wrap items-center gap-2">
+          <span
+            className={`inline-flex items-center gap-2 border px-2.5 py-1 text-[0.68rem] font-semibold uppercase tracking-[0.16em] ${STATUS_CLASS[job.status]}`}
+          >
+            {job.status === "processing" ? (
+              <span className="relative flex h-1.5 w-1.5">
+                <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-amber motion-reduce:hidden" />
+                <span className="relative inline-flex h-1.5 w-1.5 rounded-full bg-current" />
+              </span>
+            ) : null}
+            {STATUS_LABEL[job.status]}
+          </span>
+          {job.status === "ready" ? (
+            <span
+              className={`inline-flex items-center border px-2.5 py-1 text-[0.68rem] font-semibold uppercase tracking-[0.16em] ${APPROVAL_CLASS[job.approval_status]}`}
+            >
+              {APPROVAL_LABEL[job.approval_status]}
             </span>
           ) : null}
-          {STATUS_LABEL[job.status]}
-        </span>
+        </div>
         <p className="text-[0.68rem] uppercase tracking-[0.16em] text-mist">
           {listingTypeLabel(job)}
           {duration ? ` · ${duration}` : ""}
@@ -143,6 +173,10 @@ export function JobCard({ job }: { job: ListingVideoJob }) {
         <p className="mt-4 border border-gold/20 px-3 py-3 text-sm text-ivory/80">
           This reel is marked ready, and the MP4 has not been attached yet.
         </p>
+      ) : null}
+
+      {job.status === "ready" ? (
+        <ApprovePitch job={job} onUpdated={onJobUpdated} />
       ) : null}
 
       <figure className="mt-5 border-l border-gold/50 pl-3">

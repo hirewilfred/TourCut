@@ -8,7 +8,9 @@ Hospitality & property films, powered by Pivot. TourCut is the studio desk: comm
 - **Real Estate / MLS** is shown as coming soon. The API and `listing_video_jobs.listing_type` already accept `real_estate`.
 - **Live studio queue** reads `public.listing_video_jobs`, newest first, with All / Ready / In Progress / Failed filters. The page polls every 10 seconds while any film is queued or processing.
 - Ready films play inline and can be downloaded as MP4.
-- If `STUDIO_PASSCODE` is set, an HttpOnly cookie session gates the page and the job API. If it is unset, the studio opens directly.
+- Ready films include an **Approve & Pitch** panel. Approving a ready film saves the host, offer, and notes, creates a preview slug, and notifies Pivot with `event_type: "approve_and_pitch"`.
+- `/preview/[slug]` is a public, preview-only page for hosts. It is not behind `STUDIO_PASSCODE` and does not offer an MP4 download.
+- If `STUDIO_PASSCODE` is set, an HttpOnly cookie session gates the studio page and the job APIs, including approve. If it is unset, the studio opens directly.
 
 ## Setup
 
@@ -20,7 +22,7 @@ npm run dev
 
 Environment variables are documented in `.env.example`. `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` fall back to the existing TourCut Supabase project when unset. The `listing_video_jobs` table and `listing-videos` storage bucket already exist — this app does not create them.
 
-`PIVOT_WEBHOOK_URL` and `PIVOT_WEBHOOK_SECRET` notify the renderer after each queued insert. If either is missing, the job is still queued and the API returns a non-fatal notice.
+`PIVOT_WEBHOOK_URL` and `PIVOT_WEBHOOK_SECRET` notify Pivot after each queued insert (`event_type: "render"`) and after each approval (`event_type: "approve_and_pitch"`). If either is missing, the row is still saved and the API returns a non-fatal notice.
 
 ## Scripts
 
