@@ -96,7 +96,7 @@ export function Studio({ passcodeRequired }: StudioProps) {
   }
 
   return (
-    <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,0.92fr)_minmax(0,1.15fr)] lg:gap-8">
+    <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-[minmax(0,0.92fr)_minmax(0,1.15fr)] lg:gap-8">
       <div className="space-y-4">
         {passcodeRequired ? (
           <div className="flex justify-end">
@@ -104,7 +104,7 @@ export function Studio({ passcodeRequired }: StudioProps) {
               type="button"
               onClick={() => void lockStudio()}
               disabled={locking}
-              className="min-h-10 border border-gold/30 px-3 text-[0.68rem] font-semibold uppercase tracking-[0.16em] text-mist hover:border-gold hover:text-gold disabled:opacity-60"
+              className="min-h-10 border border-coral/30 px-3 text-[0.68rem] font-semibold uppercase tracking-[0.16em] text-fog hover:border-coral hover:text-coral disabled:opacity-60"
             >
               {locking ? "Locking…" : "Lock studio"}
             </button>

@@ -17,7 +17,7 @@ type ApprovePitchProps = {
 };
 
 const inputClass =
-  "mt-2 w-full border border-gold/30 bg-ink px-3 py-3 text-sm text-alabaster outline-none placeholder:text-mist/60";
+  "mt-2 w-full border border-coral/30 bg-navy-deep px-3 py-3 text-sm text-white outline-none placeholder:text-fog/60";
 
 export function ApprovePitch({ job, onUpdated }: ApprovePitchProps) {
   const fieldId = useId();
@@ -103,15 +103,15 @@ export function ApprovePitch({ job, onUpdated }: ApprovePitchProps) {
   }
 
   return (
-    <section className="mt-5 border border-gold/25 bg-ink/40" aria-label="Approve and pitch">
+    <section className="mt-5 border border-coral/25 bg-navy-deep/40" aria-label="Approve and pitch">
       {previewPath ? (
-        <div className="flex flex-col gap-3 border-b border-gold/20 px-4 py-4 sm:flex-row sm:items-center sm:justify-between">
-          <p className="min-w-0 truncate text-xs text-mist">{previewPath}</p>
+        <div className="flex flex-col gap-3 border-b border-coral/20 px-4 py-4 sm:flex-row sm:items-center sm:justify-between">
+          <p className="min-w-0 truncate text-xs text-fog">{previewPath}</p>
           <div className="flex flex-wrap gap-2">
             <button
               type="button"
               onClick={() => void copyPreviewLink()}
-              className="inline-flex min-h-11 items-center justify-center border border-gold/50 px-3 text-xs font-semibold uppercase tracking-[0.14em] text-gold hover:border-gold hover:bg-gold/10"
+              className="inline-flex min-h-11 items-center justify-center border border-coral/50 px-3 text-xs font-semibold uppercase tracking-[0.14em] text-coral hover:border-coral hover:bg-coral/10"
             >
               {copied ? "Copied" : "Copy Preview Link"}
             </button>
@@ -119,7 +119,7 @@ export function ApprovePitch({ job, onUpdated }: ApprovePitchProps) {
               href={previewPath}
               target="_blank"
               rel="noreferrer"
-              className="inline-flex min-h-11 items-center justify-center border border-gold bg-gold px-3 text-xs font-semibold uppercase tracking-[0.14em] text-ink hover:bg-gold-bright"
+              className="inline-flex min-h-11 items-center justify-center border border-coral bg-coral px-3 text-xs font-semibold uppercase tracking-[0.14em] text-navy-deep hover:bg-coral-light"
             >
               Open Preview
             </a>
@@ -127,7 +127,7 @@ export function ApprovePitch({ job, onUpdated }: ApprovePitchProps) {
         </div>
       ) : null}
       {copyError ? (
-        <p role="status" className="border-b border-gold/20 px-4 py-3 text-xs text-rust">
+        <p role="status" className="border-b border-coral/20 px-4 py-3 text-xs text-danger">
           {copyError}
         </p>
       ) : null}
@@ -137,13 +137,13 @@ export function ApprovePitch({ job, onUpdated }: ApprovePitchProps) {
         open={expanded}
         onToggle={(event) => setExpanded(event.currentTarget.open)}
       >
-        <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 px-4 py-3 text-xs font-semibold uppercase tracking-[0.16em] text-gold [&::-webkit-details-marker]:hidden">
+        <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 px-4 py-3 text-xs font-semibold uppercase tracking-[0.16em] text-coral [&::-webkit-details-marker]:hidden">
           Approve &amp; Pitch
-          <span aria-hidden="true" className="text-mist group-open:rotate-45">
+          <span aria-hidden="true" className="text-fog group-open:rotate-45">
             +
           </span>
         </summary>
-        <form onSubmit={onSubmit} className="space-y-4 border-t border-gold/20 px-4 py-4">
+        <form onSubmit={onSubmit} className="space-y-4 border-t border-coral/20 px-4 py-4">
           <label className="block" htmlFor={`${fieldId}-host-name`}>
             <span className="label-kicker">Host / Owner Name</span>
             <input
@@ -174,7 +174,7 @@ export function ApprovePitch({ job, onUpdated }: ApprovePitchProps) {
               className={inputClass}
               placeholder="Optional"
             />
-            <span className="mt-2 block text-xs leading-5 text-mist">
+            <span className="mt-2 block text-xs leading-5 text-fog">
               If left blank, Pivot will search for a public business email or prepare an Airbnb message.
             </span>
           </label>
@@ -196,7 +196,7 @@ export function ApprovePitch({ job, onUpdated }: ApprovePitchProps) {
           <label className="block" htmlFor={`${fieldId}-pitch-notes`}>
             <span className="flex items-center justify-between gap-3">
               <span className="label-kicker">Pitch Notes</span>
-              <span className="text-xs text-mist">Optional</span>
+              <span className="text-xs text-fog">Optional</span>
             </span>
             <textarea
               id={`${fieldId}-pitch-notes`}
@@ -211,12 +211,12 @@ export function ApprovePitch({ job, onUpdated }: ApprovePitchProps) {
           </label>
 
           {error ? (
-            <p role="alert" className="border border-rust/40 bg-rust/10 px-3 py-3 text-sm text-ivory">
+            <p role="alert" className="border border-danger/40 bg-danger/10 px-3 py-3 text-sm text-mist">
               {error}
             </p>
           ) : null}
           {message ? (
-            <p role="status" className="border border-gold/30 bg-gold/10 px-3 py-3 text-sm leading-6 text-ivory">
+            <p role="status" className="border border-coral/30 bg-coral/10 px-3 py-3 text-sm leading-6 text-mist">
               {message}
             </p>
           ) : null}
@@ -224,7 +224,7 @@ export function ApprovePitch({ job, onUpdated }: ApprovePitchProps) {
           <button
             type="submit"
             disabled={pending}
-            className="inline-flex min-h-12 w-full items-center justify-center bg-gold px-5 text-sm font-semibold uppercase tracking-[0.16em] text-ink transition hover:bg-gold-bright disabled:cursor-not-allowed disabled:opacity-60"
+            className="inline-flex min-h-12 w-full items-center justify-center bg-coral px-5 text-sm font-semibold uppercase tracking-[0.16em] text-navy-deep transition hover:bg-coral-light disabled:cursor-not-allowed disabled:opacity-60"
           >
             {pending ? "Saving…" : redraft ? "Re-draft Pitch" : "Approve & Draft Pitch"}
           </button>
