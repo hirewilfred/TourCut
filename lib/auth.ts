@@ -4,22 +4,13 @@ import { cookies } from "next/headers";
 export const SESSION_COOKIE = "tourcut_session";
 const SESSION_MAX_AGE_SECONDS = 60 * 60 * 24 * 30;
 
-/** True once STUDIO_PASSCODE is set in the environment. */
-export function isPasscodeConfigured(): boolean {
-  return Boolean(process.env.STUDIO_PASSCODE);
-}
-
-/**
- * The studio is private: it always needs the passcode. With no STUDIO_PASSCODE set,
- * it stays locked for everyone (fail closed) instead of opening to the public.
- */
 export function isPasscodeRequired(): boolean {
-  return true;
+  return Boolean(process.env.STUDIO_PASSCODE);
 }
 
 export function passcodeMatches(input: string): boolean {
   const expected = process.env.STUDIO_PASSCODE;
-  if (!expected) return false;
+  if (!expected) return true;
   const left = createHmac("sha256", "tourcut-passcode").update(input).digest();
   const right = createHmac("sha256", "tourcut-passcode")
     .update(expected)
@@ -36,8 +27,9 @@ export function sessionToken(): string | null {
 }
 
 export async function isStudioUnlocked(): Promise<boolean> {
+  if (!isPasscodeRequired()) return true;
   const expected = sessionToken();
-  if (!expected) return false;
+  if (!expected) return true;
   const jar = await cookies();
   const actual = jar.get(SESSION_COOKIE)?.value;
   if (!actual || actual.length !== expected.length) return false;
