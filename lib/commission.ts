@@ -3,7 +3,11 @@ import {
   MAX_CLOSING_TEXT,
   MAX_LISTINGS_PER_COMMISSION,
   MAX_NOTES,
+  MAX_FULL_PHOTOS,
   MAX_URL_LENGTH,
+  MIN_FULL_PHOTOS,
+  PHOTO_PATH_PATTERN,
+  PREVIEW_PHOTOS,
 } from "@/lib/constants";
 import type { CommissionResult, ListingType } from "@/lib/types";
 import { LISTING_TYPES } from "@/lib/types";
@@ -47,6 +51,17 @@ function listingLines(value: unknown): string[] | null {
         .map((line) => line.trim())
         .filter(Boolean),
     );
+  }
+  return null;
+}
+
+/** Photo rules per tier; returns a message when the count is wrong. */
+export function photoCountError(tier: "preview" | "full", count: number): string | null {
+  if (tier === "preview" && count !== PREVIEW_PHOTOS) {
+    return `A free preview uses exactly ${PREVIEW_PHOTOS} photos.`;
+  }
+  if (tier === "full" && (count < MIN_FULL_PHOTOS || count > MAX_FULL_PHOTOS)) {
+    return `A full film uses ${MIN_FULL_PHOTOS} to ${MAX_FULL_PHOTOS} photos.`;
   }
   return null;
 }
@@ -151,6 +166,25 @@ export function validateCommission(body: unknown): CommissionResult {
     notes = trimmed || null;
   }
 
+  const tier = record.tier === "preview" ? "preview" : "full";
+  let photoPaths: string[] = [];
+  if (record.photo_paths !== undefined) {
+    if (
+      !Array.isArray(record.photo_paths) ||
+      !record.photo_paths.every(
+        (p) => typeof p === "string" && PHOTO_PATH_PATTERN.test(p),
+      )
+    ) {
+      return fail("The uploaded photos could not be read. Upload them again.");
+    }
+    photoPaths = Array.from(new Set(record.photo_paths as string[]));
+  }
+  const photoError = photoCountError(tier, photoPaths.length);
+  if (photoError) return fail(photoError);
+  if (listingUrls.length !== 1) {
+    return fail("Commission one listing at a time, with its photos.");
+  }
+
   return {
     ok: true,
     value: {
@@ -159,6 +193,8 @@ export function validateCommission(body: unknown): CommissionResult {
       closing_text: closingText,
       include_all_rooms: includeAllRooms,
       notes,
+      tier,
+      photo_paths: photoPaths,
     },
   };
 }

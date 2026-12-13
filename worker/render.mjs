@@ -1,0 +1,291 @@
+#!/usr/bin/env node
+// TourCut render worker. Runs in GitHub Actions (see .github/workflows/render.yml).
+//
+// For each queued job that has photos:
+//   1. Claim it (queued -> processing).
+//   2. Plan the shots with a vision model (prompts.mjs).
+//   3. Turn each photo into a 5 s clip with Kling via Vercel AI Gateway.
+//      A clip that fails falls back to a photo-motion move so the film still finishes.
+//   4. Assemble the film with ffmpeg (film.mjs) and upload it to Supabase storage.
+//   5. Mark the job ready, or failed with the reason.
+//
+// Local test without any keys:  node worker/render.mjs --local <photos-dir> <out-dir> [preview]
+import { createClient } from "@supabase/supabase-js";
+import { experimental_generateVideo as generateVideo, generateText } from "ai";
+import { copyFile, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import { assembleFilm, photoMotionClip } from "./film.mjs";
+import { DEFAULT_MOVES, PLANNER_SYSTEM, SHOT_GUARDRAILS, plannerUserText } from "./prompts.mjs";
+
+const SUPABASE_URL = process.env.SUPABASE_URL || "https://mhkercoydgobtbpyuxqr.supabase.co";
+const VIDEO_MODEL = process.env.VIDEO_MODEL || "klingai/kling-v2.6-i2v";
+const PLANNER_MODEL = process.env.PLANNER_MODEL || "google/gemini-2.5-flash";
+const MAX_FILMS_PER_DAY = Number(process.env.MAX_FILMS_PER_DAY || 10);
+const MAX_JOBS_PER_RUN = Number(process.env.MAX_JOBS_PER_RUN || 3);
+const CLIP_CONCURRENCY = 3;
+const PHOTO_BUCKET = "listing-photos";
+const VIDEO_BUCKET = "listing-videos";
+const PHOTO_PATH = /^uploads\/[0-9a-f-]{36}\/\d{2}\.(jpg|png)$/;
+
+const log = (...args) => console.log(new Date().toISOString(), ...args);
+
+async function mapLimit(items, limit, fn) {
+  const results = new Array(items.length);
+  let next = 0;
+  async function worker() {
+    while (next < items.length) {
+      const i = next++;
+      results[i] = await fn(items[i], i);
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
+  return results;
+}
+
+// ── Shot planning ────────────────────────────────────────────────────────────
+
+function defaultPlan(count, tier) {
+  const indexes = [...Array(count).keys()];
+  const chosen = tier === "preview" ? [0, Math.min(1, count - 1), count - 1].filter((v, i, a) => a.indexOf(v) === i) : indexes.slice(0, 12);
+  return chosen.map((photo, i) => ({ photo, room: "unknown", prompt: DEFAULT_MOVES[i % DEFAULT_MOVES.length] }));
+}
+
+function parsePlan(text, count, tier) {
+  const match = text.match(/\{[\s\S]*\}/);
+  if (!match) return null;
+  let parsed;
+  try {
+    parsed = JSON.parse(match[0]);
+  } catch {
+    return null;
+  }
+  const seen = new Set();
+  const shots = (Array.isArray(parsed.shots) ? parsed.shots : [])
+    .filter((s) => Number.isInteger(s?.photo) && s.photo >= 0 && s.photo < count && typeof s.prompt === "string")
+    .filter((s) => (seen.has(s.photo) ? false : seen.add(s.photo)))
+    .map((s) => ({ photo: s.photo, room: String(s.room || "unknown").slice(0, 40), prompt: s.prompt.slice(0, 600) }));
+  const limit = tier === "preview" ? 3 : 12;
+  return shots.length > 0 ? shots.slice(0, limit) : null;
+}
+
+async function planShots(job, photoUrls) {
+  if (!process.env.AI_GATEWAY_API_KEY) return { shots: defaultPlan(photoUrls.length, job.tier), planner: "default" };
+  try {
+    const { text } = await generateText({
+      model: PLANNER_MODEL,
+      system: PLANNER_SYSTEM,
+      messages: [
+        {
+          role: "user",
+          content: [
+            { type: "text", text: plannerUserText(job) },
+            ...photoUrls.flatMap((url, i) => [
+              { type: "text", text: `Photo ${i}:` },
+              { type: "image", image: new URL(url) },
+            ]),
+          ],
+        },
+      ],
+      maxRetries: 2,
+    });
+    const shots = parsePlan(text, photoUrls.length, job.tier);
+    if (shots) return { shots, planner: PLANNER_MODEL };
+    log("planner returned no usable plan; using upload order");
+  } catch (error) {
+    log("planner failed; using upload order:", error.message);
+  }
+  return { shots: defaultPlan(photoUrls.length, job.tier), planner: "default" };
+}
+
+// ── Clips ────────────────────────────────────────────────────────────────────
+
+async function aiClip(imageUrl, prompt, mode, out) {
+  const result = await generateVideo({
+    model: VIDEO_MODEL,
+    prompt: { image: imageUrl, text: prompt + SHOT_GUARDRAILS },
+    duration: 5,
+    aspectRatio: "16:9",
+    generateAudio: false,
+    providerOptions: { klingai: { mode } },
+    maxRetries: 1,
+    poll: { intervalMs: 5000, timeoutMs: 12 * 60 * 1000 },
+  });
+  const video = result.videos?.[0];
+  if (!video?.uint8Array?.length) throw new Error("the video model returned no video");
+  await writeFile(out, video.uint8Array);
+}
+
+async function makeClips({ shots, photoFiles, photoUrls, tier, dir, useAi }) {
+  const mode = tier === "preview" ? "std" : "pro";
+  return mapLimit(shots, CLIP_CONCURRENCY, async (shot, i) => {
+    const out = path.join(dir, `clip-${String(i).padStart(2, "0")}.mp4`);
+    if (useAi) {
+      try {
+        await aiClip(photoUrls[shot.photo], shot.prompt, mode, out);
+        log(`shot ${i + 1}/${shots.length} (${shot.room}): AI clip ok`);
+        return { file: out, engine: VIDEO_MODEL };
+      } catch (error) {
+        log(`shot ${i + 1}/${shots.length}: AI clip failed (${error.message}); using photo motion`);
+      }
+    }
+    await photoMotionClip(photoFiles[shot.photo], out, i);
+    return { file: out, engine: "photo-motion" };
+  });
+}
+
+// ── Supabase ─────────────────────────────────────────────────────────────────
+
+function admin() {
+  const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  if (!key) throw new Error("SUPABASE_SERVICE_ROLE_KEY is not set.");
+  return createClient(SUPABASE_URL, key, { auth: { persistSession: false, autoRefreshToken: false } });
+}
+
+async function claimNextJob(db) {
+  const since = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
+  const { count, error: countError } = await db
+    .from("listing_video_jobs")
+    .select("id", { count: "exact", head: true })
+    .gte("render_started_at", since);
+  if (countError) throw new Error(`daily cap check failed: ${countError.message}`);
+  if ((count ?? 0) >= MAX_FILMS_PER_DAY) {
+    log(`daily cap reached (${count}/${MAX_FILMS_PER_DAY}); leaving the rest queued`);
+    return null;
+  }
+
+  const { data: candidates, error } = await db
+    .from("listing_video_jobs")
+    .select("id")
+    .eq("status", "queued")
+    .not("photo_paths", "eq", "{}")
+    .order("created_at", { ascending: true })
+    .limit(1);
+  if (error) throw new Error(`queue read failed: ${error.message}`);
+  if (!candidates?.length) return null;
+
+  const now = new Date().toISOString();
+  const { data: claimed, error: claimError } = await db
+    .from("listing_video_jobs")
+    .update({ status: "processing", render_started_at: now, updated_at: now, error_message: null })
+    .eq("id", candidates[0].id)
+    .eq("status", "queued")
+    .select("*")
+    .maybeSingle();
+  if (claimError) throw new Error(`claim failed: ${claimError.message}`);
+  return claimed; // null if another run took it first
+}
+
+async function finishJob(db, id, fields) {
+  const { error } = await db
+    .from("listing_video_jobs")
+    .update({ ...fields, updated_at: new Date().toISOString() })
+    .eq("id", id);
+  if (error) log(`could not update job ${id}:`, error.message);
+}
+
+async function processJob(db, job) {
+  const dir = await mkdtemp(path.join(os.tmpdir(), `tourcut-${job.id}-`));
+  try {
+    const paths = (job.photo_paths || []).filter((p) => PHOTO_PATH.test(p));
+    const minimum = job.tier === "preview" ? 3 : 4;
+    if (paths.length < minimum) throw new Error(`Needs at least ${minimum} uploaded photos; found ${paths.length}.`);
+    if (!process.env.AI_GATEWAY_API_KEY) throw new Error("AI_GATEWAY_API_KEY is not set in GitHub Actions secrets.");
+
+    const photoFiles = [];
+    const photoUrls = [];
+    for (const [i, p] of paths.entries()) {
+      const { data, error } = await db.storage.from(PHOTO_BUCKET).download(p);
+      if (error) throw new Error(`photo ${i + 1} download failed: ${error.message}`);
+      const file = path.join(dir, `photo-${String(i).padStart(2, "0")}${path.extname(p)}`);
+      await writeFile(file, Buffer.from(await data.arrayBuffer()));
+      photoFiles.push(file);
+      const { data: signed, error: signError } = await db.storage.from(PHOTO_BUCKET).createSignedUrl(p, 60 * 60);
+      if (signError) throw new Error(`photo ${i + 1} signing failed: ${signError.message}`);
+      photoUrls.push(signed.signedUrl);
+    }
+
+    const { shots, planner } = await planShots(job, photoUrls);
+    log(`job ${job.id}: ${shots.length} shots planned by ${planner}`);
+    const clips = await makeClips({ shots, photoFiles, photoUrls, tier: job.tier, dir, useAi: true });
+    if (clips.every((c) => c.engine === "photo-motion")) {
+      throw new Error("Every AI clip failed. Check the AI Gateway key and credit balance.");
+    }
+
+    const hero = photoFiles[shots[shots.length - 1].photo];
+    const { film, thumbnail, duration } = await assembleFilm({
+      clips: clips.map((c) => c.file),
+      heroPhoto: hero,
+      closingText: job.closing_text,
+      preview: job.tier === "preview",
+      dir,
+    });
+
+    const stamp = Date.now();
+    const filmPath = `films/${job.id}/${job.tier}-${stamp}.mp4`;
+    const thumbPath = `films/${job.id}/${job.tier}-${stamp}.jpg`;
+    const store = db.storage.from(VIDEO_BUCKET);
+    const up1 = await store.upload(filmPath, await readFile(film), { contentType: "video/mp4", upsert: true });
+    if (up1.error) throw new Error(`film upload failed: ${up1.error.message}`);
+    const up2 = await store.upload(thumbPath, await readFile(thumbnail), { contentType: "image/jpeg", upsert: true });
+    if (up2.error) throw new Error(`thumbnail upload failed: ${up2.error.message}`);
+
+    await finishJob(db, job.id, {
+      status: "ready",
+      video_url: store.getPublicUrl(filmPath).data.publicUrl,
+      thumbnail_url: store.getPublicUrl(thumbPath).data.publicUrl,
+      duration_seconds: Math.round(duration * 10) / 10,
+      completed_at: new Date().toISOString(),
+      error_message: null,
+      shot_plan: { planner, video_model: VIDEO_MODEL, shots: shots.map((s, i) => ({ ...s, engine: clips[i].engine })) },
+    });
+    log(`job ${job.id}: ready (${duration.toFixed(1)} s)`);
+  } catch (error) {
+    log(`job ${job.id}: failed:`, error.message);
+    await finishJob(db, job.id, { status: "failed", error_message: String(error.message).slice(0, 500) });
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+}
+
+// ── Entry points ─────────────────────────────────────────────────────────────
+
+async function localTest(photosDir, outDir, preview) {
+  const names = (await readdir(photosDir)).filter((n) => /\.(jpe?g|png)$/i.test(n)).sort();
+  const photoFiles = names.map((n) => path.join(photosDir, n));
+  if (photoFiles.length === 0) throw new Error("No photos in " + photosDir);
+  await mkdir(outDir, { recursive: true });
+  const tier = preview ? "preview" : "full";
+  const shots = defaultPlan(photoFiles.length, tier);
+  const clips = await makeClips({ shots, photoFiles, photoUrls: [], tier, dir: outDir, useAi: false });
+  const result = await assembleFilm({
+    clips: clips.map((c) => c.file),
+    heroPhoto: photoFiles[shots[shots.length - 1].photo],
+    closingText: "Your next getaway starts here.",
+    preview,
+    dir: outDir,
+  });
+  await copyFile(result.film, path.join(outDir, `local-${tier}.mp4`));
+  log("local film:", path.join(outDir, `local-${tier}.mp4`), `${result.duration.toFixed(1)} s`);
+}
+
+async function main() {
+  const args = process.argv.slice(2);
+  if (args[0] === "--local") {
+    await localTest(args[1], args[2], args[3] === "preview");
+    return;
+  }
+  const db = admin();
+  for (let i = 0; i < MAX_JOBS_PER_RUN; i += 1) {
+    const job = await claimNextJob(db);
+    if (!job) break;
+    log(`job ${job.id}: claimed (${job.tier}, ${job.photo_paths.length} photos)`);
+    await processJob(db, job);
+  }
+  log("done");
+}
+
+main().catch((error) => {
+  console.error(error);
+  process.exit(1);
+});

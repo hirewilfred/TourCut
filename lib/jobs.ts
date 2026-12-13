@@ -2,7 +2,7 @@ import { resolveOfferPrice, type ApproveFields } from "@/lib/approve";
 import { DEFAULT_CLOSING_TEXT, DEFAULT_OFFER_PRICE } from "@/lib/constants";
 import { previewUrlFor } from "@/lib/http";
 import { createPreviewSlug, retryPreviewSlug } from "@/lib/slug";
-import { createSupabase } from "@/lib/supabase";
+import { createAdminSupabase, createSupabase } from "@/lib/supabase";
 import type {
   ApprovalStatus,
   Commission,
@@ -13,7 +13,7 @@ import type {
 import { APPROVAL_STATUSES, JOB_STATUSES } from "@/lib/types";
 
 const JOB_COLUMNS =
-  "id, listing_url, listing_type, status, listing_title, location, closing_text, include_all_rooms, notes, video_url, thumbnail_url, duration_seconds, error_message, created_at, updated_at, completed_at, approval_status, approved_at, preview_slug, host_name, host_email, host_source, offer_price, pitch_notes, pitch_drafted_at";
+  "id, listing_url, listing_type, status, listing_title, location, closing_text, include_all_rooms, notes, video_url, thumbnail_url, duration_seconds, error_message, created_at, updated_at, completed_at, approval_status, approved_at, preview_slug, host_name, host_email, host_source, offer_price, pitch_notes, pitch_drafted_at, photo_paths, tier";
 
 const PREVIEW_SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
@@ -75,6 +75,10 @@ export function toJob(row: Record<string, unknown>): ListingVideoJob {
         : DEFAULT_OFFER_PRICE,
     pitch_notes: asText(row.pitch_notes),
     pitch_drafted_at: asText(row.pitch_drafted_at),
+    photo_paths: Array.isArray(row.photo_paths)
+      ? row.photo_paths.filter((p): p is string => typeof p === "string")
+      : [],
+    tier: row.tier === "preview" ? "preview" : "full",
   };
 }
 
@@ -159,7 +163,8 @@ export async function insertQueuedJobs(
 ): Promise<
   { ok: true; jobs: ListingVideoJob[] } | { ok: false; message: string }
 > {
-  const supabase = createSupabase();
+  // Inserts go through the service-role client when it is configured.
+  const supabase = createAdminSupabase() ?? createSupabase();
   const rows = commission.listing_urls.map((listingUrl) => ({
     listing_url: listingUrl,
     listing_type: commission.listing_type,
@@ -167,6 +172,8 @@ export async function insertQueuedJobs(
     closing_text: commission.closing_text,
     include_all_rooms: commission.include_all_rooms,
     notes: commission.notes,
+    tier: commission.tier,
+    photo_paths: commission.photo_paths,
   }));
 
   const { data, error } = await supabase
@@ -190,16 +197,6 @@ export async function insertQueuedJobs(
 type WebhookConfig =
   | { ok: true; url: string; secret: string }
   | { ok: false; reason: "unconfigured" | "incomplete" | "invalid" };
-
-type RenderWebhookPayload = {
-  event_type: "render";
-  job_id: string;
-  listing_url: string;
-  listing_type: ListingType;
-  closing_text: string;
-  include_all_rooms: boolean;
-  notes: string | null;
-};
 
 type ApprovalWebhookPayload = {
   event_type: "approve_and_pitch";
@@ -244,16 +241,6 @@ function webhookConfig(): WebhookConfig {
   return { ok: true, url, secret };
 }
 
-function renderNotice(reason: Exclude<WebhookConfig, { ok: true }>["reason"]): string {
-  if (reason === "unconfigured") {
-    return "Films are queued. Pivot was not notified because the webhook is not configured.";
-  }
-  if (reason === "incomplete") {
-    return "Films are queued. Pivot was not notified because the webhook URL or secret is missing.";
-  }
-  return "Films are queued. Pivot was not notified because the webhook URL is invalid.";
-}
-
 function approvalNotice(
   reason: Exclude<WebhookConfig, { ok: true }>["reason"] | "rejected",
 ): string {
@@ -272,7 +259,7 @@ function approvalNotice(
 async function postWebhook(
   url: string,
   secret: string,
-  payload: RenderWebhookPayload | ApprovalWebhookPayload | FreeFilmWebhookPayload,
+  payload: ApprovalWebhookPayload | FreeFilmWebhookPayload,
 ): Promise<boolean> {
   try {
     const response = await fetch(url, {
@@ -296,37 +283,6 @@ async function postWebhook(
     console.error("Pivot webhook request failed", message);
     return false;
   }
-}
-
-export async function notifyPivot(jobs: ListingVideoJob[]): Promise<WebhookNotice> {
-  const config = webhookConfig();
-  if (!config.ok) return { notice: renderNotice(config.reason) };
-
-  const results = await Promise.all(
-    jobs.map((job) =>
-      postWebhook(config.url, config.secret, {
-        event_type: "render",
-        job_id: job.id,
-        listing_url: job.listing_url,
-        listing_type: job.listing_type,
-        closing_text: job.closing_text,
-        include_all_rooms: job.include_all_rooms,
-        notes: job.notes,
-      }),
-    ),
-  );
-
-  const failed = results.filter((ok) => !ok).length;
-  if (failed === 0) return { notice: null };
-  if (failed === results.length) {
-    return {
-      notice:
-        "Films are queued. The Pivot webhook did not accept the handoff, so rendering may wait until it is sent again.",
-    };
-  }
-  return {
-    notice: `${results.length} films are queued. ${failed} Pivot webhook handoff${failed === 1 ? "" : "s"} did not go through.`,
-  };
 }
 
 function hostUpdate(existing: ListingVideoJob, input: ApproveFields): {

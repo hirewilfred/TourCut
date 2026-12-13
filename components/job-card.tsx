@@ -15,7 +15,7 @@ import type { ApprovalStatus, JobStatus, ListingVideoJob } from "@/lib/types";
 
 const STATUS_LABEL: Record<JobStatus, string> = {
   queued: "Queued",
-  processing: "In progress",
+  processing: "Rendering",
   ready: "Ready",
   failed: "Failed",
 };
@@ -104,6 +104,8 @@ export function JobCard({
         </div>
         <p className="text-[0.68rem] uppercase tracking-[0.16em] text-fog">
           {listingTypeLabel(job)}
+          {` · ${job.tier === "preview" ? "Free preview" : "Full film"}`}
+          {job.photo_paths.length ? ` · ${job.photo_paths.length} photos` : ""}
           {duration ? ` · ${duration}` : ""}
         </p>
       </div>
@@ -201,7 +203,7 @@ export function JobCard({
 
       {job.status === "failed" ? (
         <p role="status" className="mt-4 border border-danger/40 bg-danger/10 px-3 py-3 text-sm text-mist">
-          {job.error_message ?? "The render failed without a detail from Pivot."}
+          {job.error_message ?? "The render failed without a detail from the worker."}
         </p>
       ) : null}
 

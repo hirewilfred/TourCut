@@ -1,0 +1,15 @@
+{
+  "name": "tourcut-render-worker",
+  "private": true,
+  "type": "module",
+  "description": "Renders TourCut listing films in GitHub Actions: Kling clips via Vercel AI Gateway, assembled with ffmpeg.",
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "render": "node render.mjs",
+    "local": "node render.mjs --local"
+  },
+  "dependencies": {
+    "@supabase/supabase-js": "^2.120.0",
+    "ai": "^7.1.5"
+  }
+}

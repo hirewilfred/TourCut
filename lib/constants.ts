@@ -10,6 +10,14 @@ export const MAX_HOST_EMAIL = 254;
 export const MAX_OFFER_PRICE = 80;
 export const MAX_PITCH_NOTES = 2000;
 
+// Render pipeline (see worker/): photos live in the private "listing-photos" bucket.
+export const PHOTO_BUCKET = "listing-photos";
+export const PREVIEW_PHOTOS = 3; // free watermarked preview uses exactly 3 photos
+export const MIN_FULL_PHOTOS = 4;
+export const MAX_FULL_PHOTOS = 12;
+export const MAX_PHOTO_BYTES = 10 * 1024 * 1024;
+export const PHOTO_PATH_PATTERN = /^uploads\/[0-9a-f-]{36}\/\d{2}\.(jpg|png)$/;
+
 export const SUPABASE_URL_FALLBACK = "https://mhkercoydgobtbpyuxqr.supabase.co";
 export const SUPABASE_PUBLISHABLE_KEY_FALLBACK =
   "sb_publishable_IS9sAvpXpAcVyvleSoK5Jg_xja81gkl";

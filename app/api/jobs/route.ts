@@ -2,7 +2,8 @@ import { connection } from "next/server";
 import { isPasscodeRequired, isStudioUnlocked } from "@/lib/auth";
 import { validateCommission } from "@/lib/commission";
 import { json } from "@/lib/http";
-import { insertQueuedJobs, listJobs, notifyPivot } from "@/lib/jobs";
+import { insertQueuedJobs, listJobs } from "@/lib/jobs";
+import { triggerRender } from "@/lib/render";
 
 async function lockResponse(): Promise<Response | null> {
   if (!isPasscodeRequired()) return null;
@@ -43,6 +44,6 @@ export async function POST(request: Request) {
   const inserted = await insertQueuedJobs(commission.value);
   if (!inserted.ok) return json({ error: inserted.message }, 500);
 
-  const { notice } = await notifyPivot(inserted.jobs);
+  const { notice } = await triggerRender();
   return json({ jobs: inserted.jobs, notice }, 201);
 }
