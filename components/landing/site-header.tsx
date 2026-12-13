@@ -27,9 +27,6 @@ export function SiteHeader() {
           ))}
         </nav>
         <div className="flex items-center gap-4">
-          <Link href="/studio" className="hidden text-sm font-medium text-slate transition hover:text-navy sm:inline">
-            Studio
-          </Link>
           <a
             href="#get-started"
             className="inline-flex min-h-10 items-center gap-1.5 rounded-lg bg-coral px-4 text-sm font-bold text-navy-deep shadow-[inset_0_1px_0_rgba(255,255,255,0.3),inset_0_-1px_0_rgba(11,37,64,0.2),0_10px_22px_-12px_rgba(255,77,77,0.9)] transition hover:bg-coral-light"

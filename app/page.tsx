@@ -712,7 +712,6 @@ function SiteFooter() {
           <a href="#what-you-get" className="hover:text-navy">What you get</a>
           <a href="#faq" className="hover:text-navy">FAQ</a>
           <a href="#compare" className="hover:text-navy">Compare</a>
-          <Link href="/studio" className="hover:text-navy">Studio login</Link>
         </nav>
       </div>
       <p className="mx-auto mt-10 max-w-6xl border-t border-sand-deep pt-6 text-xs text-slate">
