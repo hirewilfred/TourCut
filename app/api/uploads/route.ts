@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { connection } from "next/server";
-import { isPasscodeRequired, isStudioUnlocked } from "@/lib/auth";
+import { isStudioUnlocked } from "@/lib/auth";
 import { MAX_FULL_PHOTOS, MAX_PHOTO_BYTES, PHOTO_BUCKET } from "@/lib/constants";
 import { json } from "@/lib/http";
 import { createAdminSupabase } from "@/lib/supabase";
@@ -14,7 +14,7 @@ type FileRequest = { type: string; size: number };
  */
 export async function POST(request: Request) {
   await connection();
-  if (isPasscodeRequired() && !(await isStudioUnlocked())) {
+  if (!(await isStudioUnlocked())) {
     return json({ error: "Enter the studio passcode to continue." }, 401);
   }
 

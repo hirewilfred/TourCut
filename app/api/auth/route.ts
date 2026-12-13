@@ -2,6 +2,7 @@ import { connection } from "next/server";
 import { cookies } from "next/headers";
 import {
   SESSION_COOKIE,
+  isPasscodeConfigured,
   isPasscodeRequired,
   isStudioUnlocked,
   passcodeMatches,
@@ -19,8 +20,11 @@ export async function GET() {
 
 export async function POST(request: Request) {
   await connection();
-  if (!isPasscodeRequired()) {
-    return json({ required: false, unlocked: true });
+  if (!isPasscodeConfigured()) {
+    return json(
+      { error: "The studio is locked until STUDIO_PASSCODE is set in Vercel." },
+      503,
+    );
   }
 
   let body: unknown;
@@ -47,7 +51,7 @@ export async function POST(request: Request) {
 
   const token = sessionToken();
   if (!token) {
-    return json({ required: false, unlocked: true });
+    return json({ error: "The studio is locked until STUDIO_PASSCODE is set in Vercel." }, 503);
   }
 
   const jar = await cookies();
@@ -59,5 +63,5 @@ export async function DELETE() {
   await connection();
   const jar = await cookies();
   jar.delete(SESSION_COOKIE);
-  return json({ required: isPasscodeRequired(), unlocked: !isPasscodeRequired() });
+  return json({ required: isPasscodeRequired(), unlocked: false });
 }

@@ -3,7 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 
-export function PasscodeGate() {
+export function PasscodeGate({ configured }: { configured: boolean }) {
   const router = useRouter();
   const [passcode, setPasscode] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -33,6 +33,21 @@ export function PasscodeGate() {
     } finally {
       setPending(false);
     }
+  }
+
+  if (!configured) {
+    return (
+      <section className="mx-auto max-w-md border border-coral/30 bg-navy/90 px-6 py-10 sm:px-10">
+        <p className="label-kicker">Private cutting room</p>
+        <h1 className="mt-3 font-display font-bold text-4xl leading-tight text-white sm:text-5xl">
+          The studio is locked.
+        </h1>
+        <p className="mt-4 text-sm leading-6 text-mist/80">
+          Set <code className="text-coral-light">STUDIO_PASSCODE</code> in Vercel (TourCut, then Settings,
+          then Environment Variables) and redeploy. The studio then opens with that passcode only.
+        </p>
+      </section>
+    );
   }
 
   return (
