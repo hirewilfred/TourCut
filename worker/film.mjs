@@ -1,0 +1,182 @@
+// Film assembly with ffmpeg: normalise clips, crossfade them, add the closing card,
+// the preview watermark and music, then export an MP4 and a thumbnail.
+import { execFile } from "node:child_process";
+import { existsSync } from "node:fs";
+import { writeFile } from "node:fs/promises";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { promisify } from "node:util";
+
+const run = promisify(execFile);
+const here = path.dirname(fileURLToPath(import.meta.url));
+export const ASSETS = path.join(here, "assets");
+const FONT = path.join(ASSETS, "Montserrat-SemiBold.ttf");
+const LOGO = path.join(ASSETS, "tourcut-logo-white.png");
+
+const W = 1920;
+const H = 1080;
+const FPS = 30;
+export const CLIP_SECONDS = 4.6; // Kling clips are 5 s; trim the soft tail.
+const FADE = 0.6;
+const END_CARD_SECONDS = 4;
+
+async function ffmpeg(args) {
+  try {
+    await run("ffmpeg", ["-hide_banner", "-loglevel", "error", "-y", ...args], {
+      maxBuffer: 1024 * 1024 * 20,
+    });
+  } catch (error) {
+    const detail = error.stderr ? String(error.stderr).slice(-1500) : String(error);
+    throw new Error(`ffmpeg failed: ${detail}`);
+  }
+}
+
+export async function probeDuration(file) {
+  const { stdout } = await run("ffprobe", [
+    "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", file,
+  ]);
+  return Number.parseFloat(stdout.trim());
+}
+
+const COVER = `scale=${W}:${H}:force_original_aspect_ratio=increase,crop=${W}:${H}`;
+
+/** Photo-motion fallback when the AI clip fails: a slow Ken Burns move on the photo. */
+export async function photoMotionClip(photo, out, index) {
+  const frames = Math.round(5 * FPS);
+  const big = `scale=${W * 2}:${H * 2}:force_original_aspect_ratio=increase,crop=${W * 2}:${H * 2}`;
+  const moves = [
+    `z='min(zoom+0.0008,1.12)':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)'`,
+    `z='1.10':x='(iw-iw/zoom)*on/${frames}':y='ih/2-(ih/zoom/2)'`,
+    `z='max(1.12-0.0008*on,1.0)':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)'`,
+    `z='1.10':x='(iw-iw/zoom)*(1-on/${frames})':y='ih/2-(ih/zoom/2)'`,
+  ];
+  const move = moves[index % moves.length];
+  await ffmpeg([
+    "-loop", "1", "-i", photo,
+    "-vf", `${big},zoompan=${move}:d=${frames}:s=${W}x${H}:fps=${FPS},format=yuv420p`,
+    "-frames:v", String(frames), "-c:v", "libx264", "-preset", "fast", "-crf", "18", out,
+  ]);
+}
+
+async function normalise(clip, out) {
+  await ffmpeg([
+    "-i", clip, "-t", String(CLIP_SECONDS), "-an",
+    "-vf", `${COVER},fps=${FPS},eq=contrast=1.04:saturation=1.06,format=yuv420p,setsar=1`,
+    "-c:v", "libx264", "-preset", "fast", "-crf", "18", out,
+  ]);
+}
+
+function wrapLines(text, max = 34) {
+  const words = text.split(/\s+/).filter(Boolean);
+  const lines = [];
+  let line = "";
+  for (const word of words) {
+    if ((line + " " + word).trim().length > max && line) {
+      lines.push(line);
+      line = word;
+    } else {
+      line = (line + " " + word).trim();
+    }
+  }
+  if (line) lines.push(line);
+  return lines.slice(0, 3).join("\n");
+}
+
+/** Closing card: the hero photo blurred and darkened, logo, then the closing line. */
+async function endCard(heroPhoto, closingText, preview, dir) {
+  const textFile = path.join(dir, "closing.txt");
+  await writeFile(textFile, wrapLines(closingText));
+  const subFile = path.join(dir, "sub.txt");
+  await writeFile(subFile, preview ? "Preview  ·  Made with TourCut" : "");
+  const out = path.join(dir, "endcard.mp4");
+  const fadeIn = (start) => `alpha='if(lt(t,${start}),0,if(lt(t,${start + 0.8}),(t-${start})/0.8,1))'`;
+  const filter = [
+    `[0:v]${COVER},gblur=sigma=22,eq=brightness=-0.36:saturation=0.8,fps=${FPS},format=rgba[bg]`,
+    `[1:v]scale=520:-1,format=rgba,fade=t=in:st=0.2:d=0.8:alpha=1[logo]`,
+    `[bg][logo]overlay=(W-w)/2:H*0.22,format=yuv420p[withlogo]`,
+    `[withlogo]drawtext=fontfile='${FONT}':textfile='${textFile}':fontcolor=white:fontsize=68:line_spacing=18:x=(w-text_w)/2:y=h*0.52:${fadeIn(0.9)}[t1]`,
+    `[t1]drawtext=fontfile='${FONT}':textfile='${subFile}':fontcolor=0xE6E8EB:fontsize=30:x=(w-text_w)/2:y=h*0.86:${fadeIn(1.4)}[v]`,
+  ].join(";");
+  await ffmpeg([
+    "-loop", "1", "-t", String(END_CARD_SECONDS), "-i", heroPhoto,
+    "-loop", "1", "-t", String(END_CARD_SECONDS), "-i", LOGO,
+    "-filter_complex", filter, "-map", "[v]",
+    "-r", String(FPS), "-c:v", "libx264", "-preset", "fast", "-crf", "18", "-pix_fmt", "yuv420p", out,
+  ]);
+  return out;
+}
+
+function findMusic() {
+  const fromEnv = process.env.MUSIC_FILE;
+  if (fromEnv && existsSync(fromEnv)) return fromEnv;
+  const bundled = path.join(ASSETS, "music.mp3");
+  return existsSync(bundled) ? bundled : null;
+}
+
+/**
+ * Builds the finished film.
+ * @param {{clips: string[], heroPhoto: string, closingText: string, preview: boolean, dir: string}} opts
+ * @returns {Promise<{film: string, thumbnail: string, duration: number}>}
+ */
+export async function assembleFilm({ clips, heroPhoto, closingText, preview, dir }) {
+  if (clips.length === 0) throw new Error("No clips to assemble.");
+  const parts = [];
+  for (const [i, clip] of clips.entries()) {
+    const out = path.join(dir, `norm-${String(i).padStart(2, "0")}.mp4`);
+    await normalise(clip, out);
+    parts.push(out);
+  }
+  parts.push(await endCard(heroPhoto, closingText, preview, dir));
+
+  // Crossfade chain.
+  const durations = await Promise.all(parts.map(probeDuration));
+  const inputs = parts.flatMap((p) => ["-i", p]);
+  const chain = [];
+  let label = "[0:v]";
+  let offset = durations[0] - FADE;
+  for (let i = 1; i < parts.length; i += 1) {
+    const out = i === parts.length - 1 ? "[cut]" : `[x${i}]`;
+    chain.push(`${label}[${i}:v]xfade=transition=fade:duration=${FADE}:offset=${offset.toFixed(3)}${out}`);
+    label = out;
+    offset += durations[i] - FADE;
+  }
+  if (parts.length === 1) chain.push("[0:v]null[cut]");
+  const total = durations.reduce((a, b) => a + b, 0) - FADE * (parts.length - 1);
+
+  // Watermark on previews.
+  const logoIndex = parts.length;
+  const extraInputs = [];
+  let videoOut = "[cut]";
+  if (preview) {
+    extraInputs.push("-i", LOGO);
+    chain.push(`[${logoIndex}:v]scale=300:-1,format=rgba,colorchannelmixer=aa=0.4[wm]`);
+    chain.push(`[cut][wm]overlay=W-w-48:H-h-40[final]`);
+    videoOut = "[final]";
+  }
+
+  // Music, or a silent track so every player handles the file.
+  const music = findMusic();
+  const audioIndex = logoIndex + (preview ? 1 : 0);
+  if (music) {
+    extraInputs.push("-stream_loop", "-1", "-i", music);
+    chain.push(
+      `[${audioIndex}:a]atrim=0:${total.toFixed(3)},afade=t=in:st=0:d=1,afade=t=out:st=${(total - 2.5).toFixed(3)}:d=2.5,volume=0.85[aud]`,
+    );
+  } else {
+    extraInputs.push("-f", "lavfi", "-t", total.toFixed(3), "-i", "anullsrc=channel_layout=stereo:sample_rate=48000");
+    chain.push(`[${audioIndex}:a]anull[aud]`);
+  }
+
+  const film = path.join(dir, "film.mp4");
+  await ffmpeg([
+    ...inputs, ...extraInputs,
+    "-filter_complex", chain.join(";"),
+    "-map", videoOut, "-map", "[aud]",
+    "-c:v", "libx264", "-preset", "fast", "-crf", "20", "-pix_fmt", "yuv420p",
+    "-c:a", "aac", "-b:a", "160k", "-shortest", "-movflags", "+faststart", film,
+  ]);
+
+  const thumbnail = path.join(dir, "thumbnail.jpg");
+  await ffmpeg(["-ss", "1.5", "-i", film, "-frames:v", "1", "-vf", "scale=1280:-2", "-q:v", "3", thumbnail]);
+  return { film, thumbnail, duration: await probeDuration(film) };
+}

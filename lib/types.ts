@@ -1,5 +1,8 @@
 export const LISTING_TYPES = ["airbnb", "real_estate"] as const;
 export const JOB_STATUSES = ["queued", "processing", "ready", "failed"] as const;
+export const FILM_TIERS = ["preview", "full"] as const;
+export type FilmTier = (typeof FILM_TIERS)[number];
+
 export const APPROVAL_STATUSES = [
   "pending",
   "approved",
@@ -37,6 +40,8 @@ export type ListingVideoJob = {
   offer_price: string;
   pitch_notes: string | null;
   pitch_drafted_at: string | null;
+  photo_paths: string[];
+  tier: FilmTier;
 };
 
 export type Commission = {
@@ -45,6 +50,8 @@ export type Commission = {
   closing_text: string;
   include_all_rooms: boolean;
   notes: string | null;
+  tier: FilmTier;
+  photo_paths: string[];
 };
 
 export type CommissionResult =

@@ -22,7 +22,7 @@ export function StudioShell({ children }: { children: ReactNode }) {
       <header className="mx-auto flex w-full max-w-6xl flex-col gap-5 px-4 py-6 sm:px-6 lg:flex-row lg:items-end lg:justify-between lg:px-8 lg:py-8">
         <BrandLogo tagline="Hospitality & Property Films" />
         <p className="max-w-xs text-sm leading-6 text-mist/80 lg:text-right">
-          Powered by Pivot
+          Studio desk
           <span className="mt-1 block text-fog">
             A private cutting room for listing films.
           </span>
