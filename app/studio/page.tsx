@@ -4,7 +4,7 @@ import { connection } from "next/server";
 import { PasscodeGate } from "@/components/passcode-gate";
 import { Studio } from "@/components/studio";
 import { StudioFallback, StudioShell } from "@/components/studio-shell";
-import { isPasscodeRequired, isStudioUnlocked } from "@/lib/auth";
+import { isPasscodeConfigured, isPasscodeRequired, isStudioUnlocked } from "@/lib/auth";
 
 export const metadata: Metadata = {
   title: "Studio — TourCut",
@@ -26,7 +26,7 @@ async function StudioEntry() {
   await connection();
   const passcodeRequired = isPasscodeRequired();
   if (passcodeRequired && !(await isStudioUnlocked())) {
-    return <PasscodeGate />;
+    return <PasscodeGate configured={isPasscodeConfigured()} />;
   }
   return <Studio passcodeRequired={passcodeRequired} />;
 }
