@@ -13,12 +13,15 @@ import type {
 import { APPROVAL_STATUSES, JOB_STATUSES } from "@/lib/types";
 
 const JOB_COLUMNS =
-  "id, listing_url, listing_type, status, listing_title, location, closing_text, include_all_rooms, notes, video_url, thumbnail_url, duration_seconds, error_message, created_at, updated_at, completed_at, approval_status, approved_at, preview_slug, host_name, host_email, host_source, offer_price, pitch_notes, pitch_drafted_at, photo_paths, tier";
+  "id, listing_url, listing_type, status, listing_title, location, closing_text, include_all_rooms, notes, video_url, thumbnail_url, duration_seconds, error_message, created_at, updated_at, completed_at, approval_status, approved_at, preview_slug, host_name, host_email, host_source, offer_price, pitch_notes, pitch_drafted_at, photo_paths, tier, enhanced_photos, download_url";
 
 const PREVIEW_SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
 function isStatus(value: unknown): value is JobStatus {
-  return typeof value === "string" && (JOB_STATUSES as readonly string[]).includes(value);
+  return (
+    typeof value === "string" &&
+    (JOB_STATUSES as readonly string[]).includes(value)
+  );
 }
 
 function asApprovalStatus(value: unknown): ApprovalStatus {
@@ -78,14 +81,25 @@ export function toJob(row: Record<string, unknown>): ListingVideoJob {
     photo_paths: Array.isArray(row.photo_paths)
       ? row.photo_paths.filter((p): p is string => typeof p === "string")
       : [],
-    tier: row.tier === "preview" ? "preview" : "full",
+    tier:
+      row.tier === "preview"
+        ? "preview"
+        : row.tier === "photos"
+          ? "photos"
+          : "full",
+    enhanced_photos: Array.isArray(row.enhanced_photos)
+      ? row.enhanced_photos.filter((p): p is string => typeof p === "string")
+      : [],
+    download_url: asText(row.download_url),
   };
 }
 
 function asJobs(data: unknown): ListingVideoJob[] {
   if (!Array.isArray(data)) return [];
   return data
-    .filter((row): row is Record<string, unknown> => !!row && typeof row === "object")
+    .filter(
+      (row): row is Record<string, unknown> => !!row && typeof row === "object",
+    )
     .map((row) => toJob(row));
 }
 
@@ -285,7 +299,10 @@ async function postWebhook(
   }
 }
 
-function hostUpdate(existing: ListingVideoJob, input: ApproveFields): {
+function hostUpdate(
+  existing: ListingVideoJob,
+  input: ApproveFields,
+): {
   host_name: string | null;
   host_email: string | null;
   host_source: string | null;
@@ -415,17 +432,33 @@ export async function approveAndPitch(
   const loaded = await getJob(id);
   if (!loaded.ok) return { ok: false, status: 500, message: loaded.message };
   if (!loaded.job) {
-    return { ok: false, status: 404, message: "That film is not in the queue." };
+    return {
+      ok: false,
+      status: 404,
+      message: "That film is not in the queue.",
+    };
   }
   if (loaded.job.status !== "ready") {
-    return { ok: false, status: 409, message: "Approve a film after it is ready." };
+    return {
+      ok: false,
+      status: 409,
+      message: "Approve a film after it is ready.",
+    };
   }
 
   const assigningNewSlug = !loaded.job.preview_slug;
-  let previewSlug = loaded.job.preview_slug ?? createPreviewSlug(loaded.job.listing_title);
+  let previewSlug =
+    loaded.job.preview_slug ?? createPreviewSlug(loaded.job.listing_title);
   let written = await writeApproval(id, loaded.job, input, previewSlug);
 
-  for (let attempt = 0; !written.ok && written.reason === "conflict" && assigningNewSlug && attempt < 4; attempt += 1) {
+  for (
+    let attempt = 0;
+    !written.ok &&
+    written.reason === "conflict" &&
+    assigningNewSlug &&
+    attempt < 4;
+    attempt += 1
+  ) {
     previewSlug = retryPreviewSlug(loaded.job.listing_title);
     written = await writeApproval(id, loaded.job, input, previewSlug);
   }

@@ -56,3 +56,13 @@ node render.mjs --local ./my-photos ./out preview  # watermarked preview
 
 `assets/Montserrat-*.ttf` are static instances of Montserrat (SIL Open Font License, `assets/OFL.txt`).
 `assets/tourcut-logo-white.png` is the white logo used for the closing card and watermark.
+
+## Enhance photos (tier `photos`)
+
+Studio option that returns retouched stills, no film. Each photo goes through
+`ENHANCE_MODEL` (default `google/gemini-2.5-flash-image`, about US$0.04 a photo) with a
+prompt that forbids adding, removing or reframing anything. If the model fails or changes
+the framing, that photo gets an ffmpeg colour/sharpen pass instead. Results land in
+`listing-videos/photos/{job}/` with a ZIP of all of them.
+
+Local test: `node render.mjs --local-enhance <photos-dir> <out-dir> [ai]`

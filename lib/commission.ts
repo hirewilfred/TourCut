@@ -3,6 +3,7 @@ import {
   MAX_CLOSING_TEXT,
   MAX_LISTINGS_PER_COMMISSION,
   MAX_NOTES,
+  MAX_ENHANCE_PHOTOS,
   MAX_FULL_PHOTOS,
   MAX_URL_LENGTH,
   MIN_FULL_PHOTOS,
@@ -56,7 +57,13 @@ function listingLines(value: unknown): string[] | null {
 }
 
 /** Photo rules per tier; returns a message when the count is wrong. */
-export function photoCountError(tier: "preview" | "full", count: number): string | null {
+export function photoCountError(
+  tier: "preview" | "full" | "photos",
+  count: number,
+): string | null {
+  if (tier === "photos" && (count < 1 || count > MAX_ENHANCE_PHOTOS)) {
+    return `Photo enhancing takes 1 to ${MAX_ENHANCE_PHOTOS} photos.`;
+  }
   if (tier === "preview" && count !== PREVIEW_PHOTOS) {
     return `A free preview uses exactly ${PREVIEW_PHOTOS} photos.`;
   }
@@ -166,7 +173,12 @@ export function validateCommission(body: unknown): CommissionResult {
     notes = trimmed || null;
   }
 
-  const tier = record.tier === "preview" ? "preview" : "full";
+  const tier =
+    record.tier === "preview"
+      ? "preview"
+      : record.tier === "photos"
+        ? "photos"
+        : "full";
   let photoPaths: string[] = [];
   if (record.photo_paths !== undefined) {
     if (
