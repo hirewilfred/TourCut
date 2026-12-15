@@ -53,6 +53,11 @@ export function JobCard({
   const videoUrl = safeHttpUrl(job.video_url);
   const poster = safeHttpUrl(job.thumbnail_url);
   const duration = formatDuration(job.duration_seconds);
+  const isPhotos = job.tier === "photos";
+  const enhanced = job.enhanced_photos
+    .map((url) => safeHttpUrl(url))
+    .filter((url): url is string => Boolean(url));
+  const zipUrl = safeHttpUrl(job.download_url);
   const [downloading, setDownloading] = useState(false);
   const [downloadError, setDownloadError] = useState<string | null>(null);
 
@@ -104,7 +109,7 @@ export function JobCard({
         </div>
         <p className="text-[0.68rem] uppercase tracking-[0.16em] text-fog">
           {listingTypeLabel(job)}
-          {` · ${job.tier === "preview" ? "Free preview" : "Full film"}`}
+          {` · ${job.tier === "preview" ? "Free preview" : isPhotos ? "Enhanced photos" : "Full film"}`}
           {job.photo_paths.length ? ` · ${job.photo_paths.length} photos` : ""}
           {duration ? ` · ${duration}` : ""}
         </p>
@@ -133,7 +138,7 @@ export function JobCard({
         </a>
       ) : null}
 
-      {job.status === "ready" && videoUrl ? (
+      {!isPhotos && job.status === "ready" && videoUrl ? (
         <div className="mt-4">
           <div className="border border-coral/40 bg-black p-1">
             <video
@@ -171,28 +176,73 @@ export function JobCard({
         </div>
       ) : null}
 
-      {job.status === "ready" && !videoUrl ? (
+      {isPhotos && job.status === "ready" ? (
+        <div className="mt-4">
+          {enhanced.length ? (
+            <ul className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+              {enhanced.map((url, index) => (
+                <li key={url}>
+                  <a
+                    href={url}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="block border border-coral/30 bg-black p-0.5 hover:border-coral"
+                  >
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src={url}
+                      alt={`Enhanced photo ${index + 1}`}
+                      loading="lazy"
+                      className="aspect-[4/3] w-full object-cover"
+                    />
+                  </a>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="border border-coral/20 px-3 py-3 text-sm text-mist/80">
+              These photos are marked ready, and no files have been attached
+              yet.
+            </p>
+          )}
+          {zipUrl ? (
+            <a
+              href={zipUrl}
+              className="mt-3 inline-flex min-h-11 items-center justify-center border border-coral bg-coral px-4 text-xs font-semibold uppercase tracking-[0.16em] text-navy-deep hover:bg-coral-light"
+            >
+              Download all (ZIP)
+            </a>
+          ) : null}
+          <p className="mt-2 text-xs text-fog">
+            Tap a photo to open the full-size file.
+          </p>
+        </div>
+      ) : null}
+
+      {!isPhotos && job.status === "ready" && !videoUrl ? (
         <p className="mt-4 border border-coral/20 px-3 py-3 text-sm text-mist/80">
           This reel is marked ready, and the MP4 has not been attached yet.
         </p>
       ) : null}
 
-      {job.status === "ready" ? (
+      {!isPhotos && job.status === "ready" ? (
         <ApprovePitch job={job} onUpdated={onJobUpdated} />
       ) : null}
 
-      <figure className="mt-5 border-l border-coral/50 pl-3">
-        <blockquote className="font-display font-bold text-xl font-semibold leading-snug text-mist">
-          “{job.closing_text}”
-        </blockquote>
-        <figcaption className="mt-3">
-          <span className="inline-flex border border-coral/30 px-2.5 py-1 text-[0.68rem] uppercase tracking-[0.14em] text-coral">
-            {job.include_all_rooms
-              ? "All bedrooms & washrooms"
-              : "Featured rooms only"}
-          </span>
-        </figcaption>
-      </figure>
+      {!isPhotos ? (
+        <figure className="mt-5 border-l border-coral/50 pl-3">
+          <blockquote className="font-display font-bold text-xl font-semibold leading-snug text-mist">
+            “{job.closing_text}”
+          </blockquote>
+          <figcaption className="mt-3">
+            <span className="inline-flex border border-coral/30 px-2.5 py-1 text-[0.68rem] uppercase tracking-[0.14em] text-coral">
+              {job.include_all_rooms
+                ? "All bedrooms & washrooms"
+                : "Featured rooms only"}
+            </span>
+          </figcaption>
+        </figure>
+      ) : null}
 
       {job.notes ? (
         <p className="mt-4 text-sm leading-6 text-mist/75">
@@ -202,8 +252,12 @@ export function JobCard({
       ) : null}
 
       {job.status === "failed" ? (
-        <p role="status" className="mt-4 border border-danger/40 bg-danger/10 px-3 py-3 text-sm text-mist">
-          {job.error_message ?? "The render failed without a detail from the worker."}
+        <p
+          role="status"
+          className="mt-4 border border-danger/40 bg-danger/10 px-3 py-3 text-sm text-mist"
+        >
+          {job.error_message ??
+            "The render failed without a detail from the worker."}
         </p>
       ) : null}
 
@@ -211,20 +265,26 @@ export function JobCard({
         <div>
           <dt className="uppercase tracking-[0.14em]">Commissioned</dt>
           <dd className="mt-0.5 text-mist/80">
-            <time dateTime={job.created_at}>{formatStamp(job.created_at) ?? "—"}</time>
+            <time dateTime={job.created_at}>
+              {formatStamp(job.created_at) ?? "—"}
+            </time>
           </dd>
         </div>
         <div>
           <dt className="uppercase tracking-[0.14em]">Updated</dt>
           <dd className="mt-0.5 text-mist/80">
-            <time dateTime={job.updated_at}>{formatStamp(job.updated_at) ?? "—"}</time>
+            <time dateTime={job.updated_at}>
+              {formatStamp(job.updated_at) ?? "—"}
+            </time>
           </dd>
         </div>
         {job.completed_at ? (
           <div className="sm:col-span-2">
             <dt className="uppercase tracking-[0.14em]">Finished</dt>
             <dd className="mt-0.5 text-mist/80">
-              <time dateTime={job.completed_at}>{formatStamp(job.completed_at)}</time>
+              <time dateTime={job.completed_at}>
+                {formatStamp(job.completed_at)}
+              </time>
             </dd>
           </div>
         ) : null}

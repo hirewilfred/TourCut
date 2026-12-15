@@ -15,6 +15,7 @@ import { experimental_generateVideo as generateVideo, generateText } from "ai";
 import { copyFile, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { ENHANCE_MODEL, aiEnhance, ffmpegEnhance, zipFiles } from "./enhance.mjs";
 import { assembleFilm, photoMotionClip } from "./film.mjs";
 import { DEFAULT_MOVES, PLANNER_SYSTEM, SHOT_GUARDRAILS, plannerUserText } from "./prompts.mjs";
 
@@ -184,11 +185,62 @@ async function finishJob(db, id, fields) {
   if (error) log(`could not update job ${id}:`, error.message);
 }
 
+// ── Enhance-photos jobs ──────────────────────────────────────────────────────
+
+async function enhanceAll(photoFiles, dir, notes, useAi) {
+  return mapLimit(photoFiles, CLIP_CONCURRENCY, async (file, i) => {
+    const out = path.join(dir, `tourcut-enhanced-${String(i + 1).padStart(2, "0")}.jpg`);
+    if (useAi) {
+      try {
+        await aiEnhance(file, out, notes);
+        log(`photo ${i + 1}/${photoFiles.length}: AI enhance ok`);
+        return { file: out, engine: ENHANCE_MODEL };
+      } catch (error) {
+        log(`photo ${i + 1}/${photoFiles.length}: AI enhance failed (${error.message}); using colour pass`);
+      }
+    }
+    await ffmpegEnhance(file, out);
+    return { file: out, engine: "ffmpeg" };
+  });
+}
+
+async function processPhotosJob(db, job, photoFiles, dir) {
+  const results = await enhanceAll(photoFiles, dir, job.notes, true);
+  if (results.every((r) => r.engine === "ffmpeg")) {
+    throw new Error("Every AI enhance failed. Check the AI Gateway key and credit balance.");
+  }
+  const store = db.storage.from(VIDEO_BUCKET);
+  const stamp = Date.now();
+  const urls = [];
+  for (const [i, r] of results.entries()) {
+    const key = `photos/${job.id}/${stamp}-${String(i + 1).padStart(2, "0")}.jpg`;
+    const up = await store.upload(key, await readFile(r.file), { contentType: "image/jpeg", upsert: true });
+    if (up.error) throw new Error(`photo ${i + 1} upload failed: ${up.error.message}`);
+    urls.push(store.getPublicUrl(key).data.publicUrl);
+  }
+  const zip = path.join(dir, "tourcut-enhanced-photos.zip");
+  await zipFiles(results.map((r) => r.file), zip);
+  const zipKey = `photos/${job.id}/${stamp}-tourcut-enhanced-photos.zip`;
+  const upZip = await store.upload(zipKey, await readFile(zip), { contentType: "application/zip", upsert: true });
+  if (upZip.error) throw new Error(`zip upload failed: ${upZip.error.message}`);
+
+  await finishJob(db, job.id, {
+    status: "ready",
+    enhanced_photos: urls,
+    download_url: store.getPublicUrl(zipKey).data.publicUrl,
+    thumbnail_url: urls[0],
+    completed_at: new Date().toISOString(),
+    error_message: null,
+    shot_plan: { enhance_model: ENHANCE_MODEL, photos: results.map((r, i) => ({ photo: i, engine: r.engine })) },
+  });
+  log(`job ${job.id}: ${urls.length} photos enhanced`);
+}
+
 async function processJob(db, job) {
   const dir = await mkdtemp(path.join(os.tmpdir(), `tourcut-${job.id}-`));
   try {
     const paths = (job.photo_paths || []).filter((p) => PHOTO_PATH.test(p));
-    const minimum = job.tier === "preview" ? 3 : 4;
+    const minimum = job.tier === "photos" ? 1 : job.tier === "preview" ? 3 : 4;
     if (paths.length < minimum) throw new Error(`Needs at least ${minimum} uploaded photos; found ${paths.length}.`);
     if (!process.env.AI_GATEWAY_API_KEY) throw new Error("AI_GATEWAY_API_KEY is not set in GitHub Actions secrets.");
 
@@ -203,6 +255,11 @@ async function processJob(db, job) {
       const { data: signed, error: signError } = await db.storage.from(PHOTO_BUCKET).createSignedUrl(p, 60 * 60);
       if (signError) throw new Error(`photo ${i + 1} signing failed: ${signError.message}`);
       photoUrls.push(signed.signedUrl);
+    }
+
+    if (job.tier === "photos") {
+      await processPhotosJob(db, job, photoFiles, dir);
+      return;
     }
 
     const { shots, planner } = await planShots(job, photoUrls);
@@ -269,8 +326,21 @@ async function localTest(photosDir, outDir, preview) {
   log("local film:", path.join(outDir, `local-${tier}.mp4`), `${result.duration.toFixed(1)} s`);
 }
 
+async function localEnhance(photosDir, outDir, useAi) {
+  const names = (await readdir(photosDir)).filter((n) => /\.(jpe?g|png)$/i.test(n)).sort();
+  if (names.length === 0) throw new Error("No photos in " + photosDir);
+  await mkdir(outDir, { recursive: true });
+  const results = await enhanceAll(names.map((n) => path.join(photosDir, n)), outDir, "", useAi);
+  await zipFiles(results.map((r) => r.file), path.join(outDir, "tourcut-enhanced-photos.zip"));
+  log("enhanced:", results.map((r) => `${path.basename(r.file)} (${r.engine})`).join(", "));
+}
+
 async function main() {
   const args = process.argv.slice(2);
+  if (args[0] === "--local-enhance") {
+    await localEnhance(args[1], args[2], args[3] === "ai");
+    return;
+  }
   if (args[0] === "--local") {
     await localTest(args[1], args[2], args[3] === "preview");
     return;
