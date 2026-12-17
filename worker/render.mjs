@@ -25,11 +25,13 @@ const VIDEO_MODEL = process.env.VIDEO_MODEL || "klingai/kling-v2.6-i2v";
 // (ffmpeg), so the whole pipeline can be tested at no cost. On when VIDEO_MODEL is
 // "none" / "free" / "photo-motion", or automatically when there is no AI Gateway key.
 // kie.ai (KIE_API_KEY): image-to-video through kie.ai's task API. Used for clips
-// whenever the key is set. Default model: Wan 3.0 (Alibaba "HappyWan") at 1080P.
+// whenever the key is set. Default model: Wan 3.0 (Alibaba "HappyWan"). Paid films use
+// KIE_RESOLUTION (default 1080P); free previews always use PREVIEW_RESOLUTION (720P).
 // Also supported: KIE_VIDEO_MODEL=kling-2.6/image-to-video.
 const KIE_API_KEY = process.env.KIE_API_KEY?.trim() || "";
 const KIE_VIDEO_MODEL = process.env.KIE_VIDEO_MODEL || "wan/3-0-video";
 const KIE_RESOLUTION = process.env.KIE_RESOLUTION || "1080P";
+const PREVIEW_RESOLUTION = "720P";
 const FREE_MODE =
   ["none", "free", "photo-motion"].includes(VIDEO_MODEL.toLowerCase()) ||
   (!process.env.AI_GATEWAY_API_KEY && !KIE_API_KEY);
@@ -132,20 +134,21 @@ async function kieRequest(pathAndQuery, init = {}) {
 }
 
 /** Request body per kie.ai model: silent 5 s, 16:9 clip from one photo. */
-function kieInput(imageUrl, text) {
+function kieInput(imageUrl, text, tier) {
+  const resolution = tier === "preview" ? PREVIEW_RESOLUTION : KIE_RESOLUTION;
   if (KIE_VIDEO_MODEL.startsWith("wan/")) {
-    return { prompt: text, first_frame_url: imageUrl, resolution: KIE_RESOLUTION, aspect_ratio: "16:9", duration: 5, audio: false };
+    return { prompt: text, first_frame_url: imageUrl, resolution, aspect_ratio: "16:9", duration: 5, audio: false };
   }
   return { prompt: text, image_urls: [imageUrl], sound: false, duration: "5" };
 }
 
 /** One 5 s clip from kie.ai: create the task, poll until success or fail, download. */
-async function kieClip(imageUrl, prompt, out) {
+async function kieClip(imageUrl, prompt, tier, out) {
   const { taskId } = await kieRequest("/api/v1/jobs/createTask", {
     method: "POST",
     body: JSON.stringify({
       model: KIE_VIDEO_MODEL,
-      input: kieInput(imageUrl, (prompt + SHOT_GUARDRAILS).slice(0, 2500)),
+      input: kieInput(imageUrl, (prompt + SHOT_GUARDRAILS).slice(0, 2500), tier),
     }),
   });
   const deadline = Date.now() + 12 * 60 * 1000;
@@ -166,8 +169,9 @@ async function kieClip(imageUrl, prompt, out) {
   throw new Error("kie.ai task timed out after 12 minutes");
 }
 
-async function aiClip(imageUrl, prompt, mode, out) {
-  if (KIE_API_KEY) return kieClip(imageUrl, prompt, out);
+async function aiClip(imageUrl, prompt, tier, out) {
+  if (KIE_API_KEY) return kieClip(imageUrl, prompt, tier, out);
+  const mode = tier === "preview" ? "std" : "pro";
   const result = await generateVideo({
     model: VIDEO_MODEL,
     prompt: { image: imageUrl, text: prompt + SHOT_GUARDRAILS },
@@ -184,14 +188,13 @@ async function aiClip(imageUrl, prompt, mode, out) {
 }
 
 async function makeClips({ shots, photoFiles, photoUrls, tier, dir, useAi, onClipDone = () => {} }) {
-  const mode = tier === "preview" ? "std" : "pro";
   let done = 0;
   return mapLimit(shots, CLIP_CONCURRENCY, async (shot, i) => {
     const out = path.join(dir, `clip-${String(i).padStart(2, "0")}.mp4`);
     let result = null;
     if (useAi) {
       try {
-        await aiClip(photoUrls[shot.photo], shot.prompt, mode, out);
+        await aiClip(photoUrls[shot.photo], shot.prompt, tier, out);
         log(`shot ${i + 1}/${shots.length} (${shot.room}): AI clip ok`);
         result = { file: out, engine: CLIP_ENGINE };
       } catch (error) {

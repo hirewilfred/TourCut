@@ -36,9 +36,18 @@ Other AI Gateway video models work by setting `VIDEO_MODEL`, e.g.
 ## kie.ai clips (Wan 3.0 / "HappyWan", 1080p)
 
 With the `KIE_API_KEY` secret set, every clip is made on kie.ai instead of the AI Gateway.
-The default model is `wan/3-0-video` at `1080P`, 16:9, 5 s, with no audio.
-Override these with the Actions variables `KIE_VIDEO_MODEL` and `KIE_RESOLUTION`
-(for example `kling-2.6/image-to-video`, or `720P` to cut cost).
+The default model is `wan/3-0-video`, 16:9, 5 s, with no audio.
+Free previews are always made at `720P`. Paid films use `KIE_RESOLUTION` (default `1080P`).
+Override with the Actions variables `KIE_VIDEO_MODEL` and `KIE_RESOLUTION`
+(for example `kling-2.6/image-to-video`, which has no resolution setting).
+
+## Preview vs paid output
+
+| | Free preview | Paid film |
+| --- | --- | --- |
+| Resolution | 1280×720 | 1920×1080 |
+| Watermark | full-frame tiled logos + PREVIEW | none |
+| Audio | none (no audio track) | music (or a silent track) |
 The worker creates a task, polls it every 8 s for up to 12 minutes, and downloads the result.
 The shot planner still uses the AI Gateway if `AI_GATEWAY_API_KEY` is set. Without that key,
 the worker uses the default shot plan.
