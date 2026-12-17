@@ -188,11 +188,12 @@ async function aiClip(imageUrl, prompt, tier, out) {
   await writeFile(out, video.uint8Array);
 }
 
-async function makeClips({ shots, photoFiles, photoUrls, tier, dir, useAi, onClipDone = () => {} }) {
+async function makeClips({ shots, photoFiles, photoUrls, tier, dir, useAi, onClipDone = () => {}, beforeClip = async () => {} }) {
   let done = 0;
   return mapLimit(shots, CLIP_CONCURRENCY, async (shot, i) => {
     const out = path.join(dir, `clip-${String(i).padStart(2, "0")}.mp4`);
     let result = null;
+    await beforeClip(); // throws when the host cancelled: no new paid clips start
     if (useAi) {
       try {
         await aiClip(photoUrls[shot.photo], shot.prompt, tier, out);
@@ -259,7 +260,8 @@ async function setProgress(db, id, stage, progress) {
   const { error } = await db
     .from("listing_video_jobs")
     .update({ render_stage: stage, render_progress: Math.round(progress), updated_at: new Date().toISOString() })
-    .eq("id", id);
+    .eq("id", id)
+    .eq("status", "processing"); // never overwrite a cancelled film
   if (error) log(`progress update failed for ${id}:`, error.message);
 }
 
@@ -267,8 +269,17 @@ async function finishJob(db, id, fields) {
   const { error } = await db
     .from("listing_video_jobs")
     .update({ ...fields, updated_at: new Date().toISOString() })
-    .eq("id", id);
+    .eq("id", id)
+    .eq("status", "processing"); // a host may have cancelled it meanwhile
   if (error) log(`could not update job ${id}:`, error.message);
+}
+
+class CancelledError extends Error {}
+
+/** Throws if the host cancelled the film; checked between stages so we stop spending. */
+async function stopIfCancelled(db, id) {
+  const { data, error } = await db.from("listing_video_jobs").select("status").eq("id", id).maybeSingle();
+  if (!error && data?.status === "cancelled") throw new CancelledError("cancelled by the host");
 }
 
 // ── Enhance-photos jobs ──────────────────────────────────────────────────────
@@ -353,12 +364,14 @@ async function processJob(db, job) {
       return;
     }
 
+    await stopIfCancelled(db, job.id);
     await setProgress(db, job.id, "Planning your shots", 10);
     const { shots, planner } = await planShots(job, photoUrls);
     log(`job ${job.id}: ${shots.length} shots planned by ${planner}`);
     await setProgress(db, job.id, `Filming shot 1 of ${shots.length}`, 15);
     const clips = await makeClips({
       shots, photoFiles, photoUrls, tier: job.tier, dir, useAi: !FREE_MODE,
+      beforeClip: () => stopIfCancelled(db, job.id),
       onClipDone: (done, total) =>
         setProgress(
           db, job.id,
@@ -370,6 +383,7 @@ async function processJob(db, job) {
       throw new Error("Every AI clip failed. Check the AI Gateway key and credit balance.");
     }
 
+    await stopIfCancelled(db, job.id);
     await setProgress(db, job.id, "Editing your film", 82);
     const hero = photoFiles[shots[shots.length - 1].photo];
     const { film, thumbnail, duration } = await assembleFilm({
@@ -380,6 +394,7 @@ async function processJob(db, job) {
       dir,
     });
 
+    await stopIfCancelled(db, job.id);
     await setProgress(db, job.id, "Uploading your film", 94);
     const stamp = Date.now();
     const filmPath = `films/${job.id}/${job.tier}-${stamp}.mp4`;
@@ -403,6 +418,10 @@ async function processJob(db, job) {
     });
     log(`job ${job.id}: ready (${duration.toFixed(1)} s)`);
   } catch (error) {
+    if (error instanceof CancelledError) {
+      log(`job ${job.id}: cancelled by the host; stopped`);
+      return;
+    }
     log(`job ${job.id}: failed:`, error.message);
     await finishJob(db, job.id, { status: "failed", error_message: String(error.message).slice(0, 500) });
   } finally {

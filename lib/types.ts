@@ -4,6 +4,7 @@ export const JOB_STATUSES = [
   "processing",
   "ready",
   "failed",
+  "cancelled",
 ] as const;
 // "photos" = enhance the listing photos only, no film.
 export const FILM_TIERS = ["preview", "full", "photos"] as const;
