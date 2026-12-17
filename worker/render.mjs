@@ -24,8 +24,16 @@ const VIDEO_MODEL = process.env.VIDEO_MODEL || "klingai/kling-v2.6-i2v";
 // Free mode: no paid AI calls. Shots are slow pan-and-zoom moves on the photos
 // (ffmpeg), so the whole pipeline can be tested at no cost. On when VIDEO_MODEL is
 // "none" / "free" / "photo-motion", or automatically when there is no AI Gateway key.
+// kie.ai (KIE_API_KEY): image-to-video through kie.ai's task API. Used for clips
+// whenever the key is set. Default model: Wan 3.0 (Alibaba "HappyWan") at 1080P.
+// Also supported: KIE_VIDEO_MODEL=kling-2.6/image-to-video.
+const KIE_API_KEY = process.env.KIE_API_KEY?.trim() || "";
+const KIE_VIDEO_MODEL = process.env.KIE_VIDEO_MODEL || "wan/3-0-video";
+const KIE_RESOLUTION = process.env.KIE_RESOLUTION || "1080P";
 const FREE_MODE =
-  ["none", "free", "photo-motion"].includes(VIDEO_MODEL.toLowerCase()) || !process.env.AI_GATEWAY_API_KEY;
+  ["none", "free", "photo-motion"].includes(VIDEO_MODEL.toLowerCase()) ||
+  (!process.env.AI_GATEWAY_API_KEY && !KIE_API_KEY);
+const CLIP_ENGINE = FREE_MODE ? "photo-motion (free mode)" : KIE_API_KEY ? `kie.ai ${KIE_VIDEO_MODEL}` : VIDEO_MODEL;
 const PLANNER_MODEL = process.env.PLANNER_MODEL || "google/gemini-2.5-flash";
 const MAX_FILMS_PER_DAY = Number(process.env.MAX_FILMS_PER_DAY || 10);
 const MAX_JOBS_PER_RUN = Number(process.env.MAX_JOBS_PER_RUN || 3);
@@ -77,7 +85,8 @@ function parsePlan(text, count, tier) {
 }
 
 async function planShots(job, photoUrls) {
-  if (FREE_MODE) return { shots: defaultPlan(photoUrls.length, job.tier), planner: "default" };
+  // The shot planner runs on the AI Gateway; without that key, use the default order.
+  if (FREE_MODE || !process.env.AI_GATEWAY_API_KEY) return { shots: defaultPlan(photoUrls.length, job.tier), planner: "default" };
   try {
     const { text } = await generateText({
       model: PLANNER_MODEL,
@@ -107,7 +116,58 @@ async function planShots(job, photoUrls) {
 
 // ── Clips ────────────────────────────────────────────────────────────────────
 
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+async function kieRequest(pathAndQuery, init = {}) {
+  const response = await fetch(`https://api.kie.ai${pathAndQuery}`, {
+    ...init,
+    headers: { Authorization: `Bearer ${KIE_API_KEY}`, "Content-Type": "application/json", ...(init.headers || {}) },
+    signal: AbortSignal.timeout(30_000),
+  });
+  const body = await response.json().catch(() => null);
+  if (!response.ok || body?.code !== 200) {
+    throw new Error(`kie.ai ${response.status}: ${body?.msg || "request failed"}`);
+  }
+  return body.data;
+}
+
+/** Request body per kie.ai model: silent 5 s, 16:9 clip from one photo. */
+function kieInput(imageUrl, text) {
+  if (KIE_VIDEO_MODEL.startsWith("wan/")) {
+    return { prompt: text, first_frame_url: imageUrl, resolution: KIE_RESOLUTION, aspect_ratio: "16:9", duration: 5, audio: false };
+  }
+  return { prompt: text, image_urls: [imageUrl], sound: false, duration: "5" };
+}
+
+/** One 5 s clip from kie.ai: create the task, poll until success or fail, download. */
+async function kieClip(imageUrl, prompt, out) {
+  const { taskId } = await kieRequest("/api/v1/jobs/createTask", {
+    method: "POST",
+    body: JSON.stringify({
+      model: KIE_VIDEO_MODEL,
+      input: kieInput(imageUrl, (prompt + SHOT_GUARDRAILS).slice(0, 2500)),
+    }),
+  });
+  const deadline = Date.now() + 12 * 60 * 1000;
+  while (Date.now() < deadline) {
+    await sleep(8000);
+    const task = await kieRequest(`/api/v1/jobs/recordInfo?taskId=${encodeURIComponent(taskId)}`);
+    if (task.state === "fail") throw new Error(`kie.ai task failed: ${task.failMsg || task.failCode || "unknown"}`);
+    if (task.state === "success") {
+      const result = typeof task.resultJson === "string" ? JSON.parse(task.resultJson || "{}") : task.resultJson || {};
+      const url = result.resultUrls?.[0];
+      if (!url) throw new Error("kie.ai returned no video URL");
+      const video = await fetch(url, { signal: AbortSignal.timeout(120_000) });
+      if (!video.ok) throw new Error(`kie.ai video download failed: ${video.status}`);
+      await writeFile(out, Buffer.from(await video.arrayBuffer()));
+      return;
+    }
+  }
+  throw new Error("kie.ai task timed out after 12 minutes");
+}
+
 async function aiClip(imageUrl, prompt, mode, out) {
+  if (KIE_API_KEY) return kieClip(imageUrl, prompt, out);
   const result = await generateVideo({
     model: VIDEO_MODEL,
     prompt: { image: imageUrl, text: prompt + SHOT_GUARDRAILS },
@@ -133,7 +193,7 @@ async function makeClips({ shots, photoFiles, photoUrls, tier, dir, useAi, onCli
       try {
         await aiClip(photoUrls[shot.photo], shot.prompt, mode, out);
         log(`shot ${i + 1}/${shots.length} (${shot.room}): AI clip ok`);
-        result = { file: out, engine: VIDEO_MODEL };
+        result = { file: out, engine: CLIP_ENGINE };
       } catch (error) {
         log(`shot ${i + 1}/${shots.length}: AI clip failed (${error.message}); using photo motion`);
       }
@@ -227,8 +287,9 @@ async function enhanceAll(photoFiles, dir, notes, useAi) {
 }
 
 async function processPhotosJob(db, job, photoFiles, dir) {
-  const results = await enhanceAll(photoFiles, dir, job.notes, !FREE_MODE);
-  if (!FREE_MODE && results.every((r) => r.engine === "ffmpeg")) {
+  const gatewayAi = !FREE_MODE && Boolean(process.env.AI_GATEWAY_API_KEY);
+  const results = await enhanceAll(photoFiles, dir, job.notes, gatewayAi);
+  if (gatewayAi && results.every((r) => r.engine === "ffmpeg")) {
     throw new Error("Every AI enhance failed. Check the AI Gateway key and credit balance.");
   }
   const store = db.storage.from(VIDEO_BUCKET);
@@ -266,7 +327,7 @@ async function processJob(db, job) {
     const paths = (job.photo_paths || []).filter((p) => PHOTO_PATH.test(p));
     const minimum = job.tier === "photos" ? 1 : job.tier === "preview" ? 3 : 4;
     if (paths.length < minimum) throw new Error(`Needs at least ${minimum} uploaded photos; found ${paths.length}.`);
-    if (FREE_MODE) log(`job ${job.id}: free mode (no AI calls): pan-and-zoom shots`);
+    log(`job ${job.id}: clips by ${CLIP_ENGINE}`);
 
     await setProgress(db, job.id, "Getting your photos ready", 5);
     const photoFiles = [];
@@ -334,7 +395,7 @@ async function processJob(db, job) {
       duration_seconds: Math.round(duration * 10) / 10,
       completed_at: new Date().toISOString(),
       error_message: null,
-      shot_plan: { planner, video_model: FREE_MODE ? "photo-motion (free mode)" : VIDEO_MODEL, shots: shots.map((s, i) => ({ ...s, engine: clips[i].engine })) },
+      shot_plan: { planner, video_model: CLIP_ENGINE, shots: shots.map((s, i) => ({ ...s, engine: clips[i].engine })) },
     });
     log(`job ${job.id}: ready (${duration.toFixed(1)} s)`);
   } catch (error) {
