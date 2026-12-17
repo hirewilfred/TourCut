@@ -118,21 +118,28 @@ async function aiClip(imageUrl, prompt, mode, out) {
   await writeFile(out, video.uint8Array);
 }
 
-async function makeClips({ shots, photoFiles, photoUrls, tier, dir, useAi }) {
+async function makeClips({ shots, photoFiles, photoUrls, tier, dir, useAi, onClipDone = () => {} }) {
   const mode = tier === "preview" ? "std" : "pro";
+  let done = 0;
   return mapLimit(shots, CLIP_CONCURRENCY, async (shot, i) => {
     const out = path.join(dir, `clip-${String(i).padStart(2, "0")}.mp4`);
+    let result = null;
     if (useAi) {
       try {
         await aiClip(photoUrls[shot.photo], shot.prompt, mode, out);
         log(`shot ${i + 1}/${shots.length} (${shot.room}): AI clip ok`);
-        return { file: out, engine: VIDEO_MODEL };
+        result = { file: out, engine: VIDEO_MODEL };
       } catch (error) {
         log(`shot ${i + 1}/${shots.length}: AI clip failed (${error.message}); using photo motion`);
       }
     }
-    await photoMotionClip(photoFiles[shot.photo], out, i);
-    return { file: out, engine: "photo-motion" };
+    if (!result) {
+      await photoMotionClip(photoFiles[shot.photo], out, i);
+      result = { file: out, engine: "photo-motion" };
+    }
+    done += 1;
+    await onClipDone(done, shots.length);
+    return result;
   });
 }
 
@@ -169,13 +176,22 @@ async function claimNextJob(db) {
   const now = new Date().toISOString();
   const { data: claimed, error: claimError } = await db
     .from("listing_video_jobs")
-    .update({ status: "processing", render_started_at: now, updated_at: now, error_message: null })
+    .update({ status: "processing", render_started_at: now, updated_at: now, error_message: null, render_stage: "Starting", render_progress: 2 })
     .eq("id", candidates[0].id)
     .eq("status", "queued")
     .select("*")
     .maybeSingle();
   if (claimError) throw new Error(`claim failed: ${claimError.message}`);
   return claimed; // null if another run took it first
+}
+
+/** Best-effort progress for the host's status bar; never fails the render. */
+async function setProgress(db, id, stage, progress) {
+  const { error } = await db
+    .from("listing_video_jobs")
+    .update({ render_stage: stage, render_progress: Math.round(progress), updated_at: new Date().toISOString() })
+    .eq("id", id);
+  if (error) log(`progress update failed for ${id}:`, error.message);
 }
 
 async function finishJob(db, id, fields) {
@@ -227,6 +243,8 @@ async function processPhotosJob(db, job, photoFiles, dir) {
 
   await finishJob(db, job.id, {
     status: "ready",
+    render_stage: "Ready",
+    render_progress: 100,
     enhanced_photos: urls,
     download_url: store.getPublicUrl(zipKey).data.publicUrl,
     thumbnail_url: urls[0],
@@ -245,6 +263,7 @@ async function processJob(db, job) {
     if (paths.length < minimum) throw new Error(`Needs at least ${minimum} uploaded photos; found ${paths.length}.`);
     if (!process.env.AI_GATEWAY_API_KEY) throw new Error("AI_GATEWAY_API_KEY is not set in GitHub Actions secrets.");
 
+    await setProgress(db, job.id, "Getting your photos ready", 5);
     const photoFiles = [];
     const photoUrls = [];
     for (const [i, p] of paths.entries()) {
@@ -259,17 +278,29 @@ async function processJob(db, job) {
     }
 
     if (job.tier === "photos") {
+      await setProgress(db, job.id, "Retouching your photos", 20);
       await processPhotosJob(db, job, photoFiles, dir);
       return;
     }
 
+    await setProgress(db, job.id, "Planning your shots", 10);
     const { shots, planner } = await planShots(job, photoUrls);
     log(`job ${job.id}: ${shots.length} shots planned by ${planner}`);
-    const clips = await makeClips({ shots, photoFiles, photoUrls, tier: job.tier, dir, useAi: true });
+    await setProgress(db, job.id, `Filming shot 1 of ${shots.length}`, 15);
+    const clips = await makeClips({
+      shots, photoFiles, photoUrls, tier: job.tier, dir, useAi: true,
+      onClipDone: (done, total) =>
+        setProgress(
+          db, job.id,
+          done < total ? `Filming shot ${done + 1} of ${total}` : "Editing your film",
+          15 + (65 * done) / total,
+        ),
+    });
     if (clips.every((c) => c.engine === "photo-motion")) {
       throw new Error("Every AI clip failed. Check the AI Gateway key and credit balance.");
     }
 
+    await setProgress(db, job.id, "Editing your film", 82);
     const hero = photoFiles[shots[shots.length - 1].photo];
     const { film, thumbnail, duration } = await assembleFilm({
       clips: clips.map((c) => c.file),
@@ -279,6 +310,7 @@ async function processJob(db, job) {
       dir,
     });
 
+    await setProgress(db, job.id, "Uploading your film", 94);
     const stamp = Date.now();
     const filmPath = `films/${job.id}/${job.tier}-${stamp}.mp4`;
     const thumbPath = `films/${job.id}/${job.tier}-${stamp}.jpg`;
@@ -290,6 +322,8 @@ async function processJob(db, job) {
 
     await finishJob(db, job.id, {
       status: "ready",
+      render_stage: "Ready",
+      render_progress: 100,
       video_url: store.getPublicUrl(filmPath).data.publicUrl,
       thumbnail_url: store.getPublicUrl(thumbPath).data.publicUrl,
       duration_seconds: Math.round(duration * 10) / 10,
