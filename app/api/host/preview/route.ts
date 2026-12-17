@@ -1,6 +1,6 @@
 import { connection } from "next/server";
-import { isAirbnbHost } from "@/lib/commission";
-import { HOST_MAX_PHOTOS, HOST_MIN_PHOTOS, MAX_HOST_NAME, MAX_URL_LENGTH } from "@/lib/constants";
+import { HOST_MAX_PHOTOS, HOST_MIN_PHOTOS, MAX_HOST_NAME } from "@/lib/constants";
+import { type ListingSource, invalidListingMessage, isListingSource, listingUrlFor } from "@/lib/listing-source";
 import { json } from "@/lib/http";
 import { triggerRender } from "@/lib/render";
 import { createUserSupabase } from "@/lib/supabase";
@@ -47,18 +47,10 @@ export async function POST(request: Request) {
   }
   const record = (body && typeof body === "object" ? body : {}) as Record<string, unknown>;
 
-  const rawUrl = typeof record.listing_url === "string" ? record.listing_url.trim() : "";
-  let listingUrl: string | null = null;
-  if (rawUrl && rawUrl.length <= MAX_URL_LENGTH) {
-    try {
-      const candidate = new URL(/^https?:\/\//i.test(rawUrl) ? rawUrl : `https://${rawUrl}`);
-      candidate.protocol = "https:";
-      if (isAirbnbHost(candidate.hostname)) listingUrl = candidate.toString();
-    } catch {
-      listingUrl = null;
-    }
-  }
-  if (!listingUrl) return json({ error: RPC_ERRORS.invalid_listing_url.message }, 400);
+  const source: ListingSource = isListingSource(record.listing_source) ? record.listing_source : "airbnb";
+  const rawUrl = typeof record.listing_url === "string" ? record.listing_url : "";
+  const listingUrl = listingUrlFor(rawUrl, source)?.toString() ?? null;
+  if (!listingUrl) return json({ error: invalidListingMessage(source) }, 400);
 
   const photoPaths = Array.isArray(record.photo_paths)
     ? record.photo_paths.filter((p): p is string => typeof p === "string")
@@ -80,10 +72,12 @@ export async function POST(request: Request) {
     p_photo_paths: photoPaths,
     p_name: name,
     p_photo_labels: labels && labels.length === photoPaths.length ? labels : null,
+    p_listing_source: source,
   });
 
   if (error) {
     const known = RPC_ERRORS[error.message];
+    if (error.message === "invalid_listing_url") return json({ error: invalidListingMessage(source) }, 400);
     if (known) return json({ error: known.message }, known.status);
     if (error.code === "PGRST301" || /jwt/i.test(error.message)) {
       return json({ error: RPC_ERRORS.not_signed_in.message }, 401);

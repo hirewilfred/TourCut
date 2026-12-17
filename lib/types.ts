@@ -9,6 +9,8 @@ export const JOB_STATUSES = [
 // "photos" = enhance the listing photos only, no film.
 export const FILM_TIERS = ["preview", "full", "photos"] as const;
 export type FilmTier = (typeof FILM_TIERS)[number];
+// Add-ons for a ready 1080p film: a 9:16 vertical cut and a music track (worker-made jobs).
+export type JobTier = FilmTier | "vertical" | "music";
 
 export const APPROVAL_STATUSES = [
   "pending",
@@ -48,7 +50,7 @@ export type ListingVideoJob = {
   pitch_notes: string | null;
   pitch_drafted_at: string | null;
   photo_paths: string[];
-  tier: FilmTier;
+  tier: JobTier;
   enhanced_photos: string[];
   download_url: string | null;
 };

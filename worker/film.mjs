@@ -41,6 +41,27 @@ export async function probeDuration(file) {
 
 const COVER = `scale=${W}:${H}:force_original_aspect_ratio=increase,crop=${W}:${H}`;
 
+// Vertical 9:16 cut for TikTok, Reels and Shorts.
+const VW = 1080;
+const VH = 1920;
+const coverFor = (vertical) =>
+  vertical ? `scale=${VW}:${VH}:force_original_aspect_ratio=increase,crop=${VW}:${VH}` : COVER;
+
+/**
+ * Reframes a landscape clip to 9:16 with a slow pan across the middle of the frame,
+ * so the room still reads instead of a static centre crop. Odd shots pan left to right,
+ * even shots right to left.
+ */
+function verticalPan(index) {
+  const from = index % 2 === 0 ? 0.3 : 0.7;
+  const by = index % 2 === 0 ? 0.4 : -0.4;
+  return (
+    // Cover 1080x1920 without distortion (whichever side binds), then pan the crop.
+    `scale=w='max(${VW},iw*${VH}/ih)':h='max(${VH},ih*${VW}/iw)',setsar=1,` +
+    `crop=${VW}:${VH}:x='(iw-ow)*(${from}+(${by})*min(t/${CLIP_SECONDS},1))':y='(ih-oh)/2'`
+  );
+}
+
 /** Photo-motion fallback when the AI clip fails: a slow Ken Burns move on the photo. */
 export async function photoMotionClip(photo, out, index) {
   const frames = Math.round(5 * FPS);
@@ -59,10 +80,11 @@ export async function photoMotionClip(photo, out, index) {
   ]);
 }
 
-async function normalise(clip, out) {
+async function normalise(clip, out, { vertical = false, index = 0 } = {}) {
+  const frame = vertical ? verticalPan(index) : COVER;
   await ffmpeg([
     "-i", clip, "-t", String(CLIP_SECONDS), "-an",
-    "-vf", `${COVER},fps=${FPS},eq=contrast=1.04:saturation=1.06,format=yuv420p,setsar=1`,
+    "-vf", `${frame},fps=${FPS},eq=contrast=1.04:saturation=1.06,format=yuv420p,setsar=1`,
     "-c:v", "libx264", "-preset", "fast", "-crf", "18", out,
   ]);
 }
@@ -84,20 +106,20 @@ function wrapLines(text, max = 34) {
 }
 
 /** Closing card: the hero photo blurred and darkened, logo, then the closing line. */
-async function endCard(heroPhoto, closingText, preview, dir) {
+async function endCard(heroPhoto, closingText, preview, dir, vertical = false) {
   const textFile = path.join(dir, "closing.txt");
-  await writeFile(textFile, wrapLines(closingText));
+  await writeFile(textFile, wrapLines(closingText, vertical ? 18 : 34));
   const subFile = path.join(dir, "sub.txt");
   // Previews already carry "Watermarked preview · TourCut" on every frame.
   void preview;
   await writeFile(subFile, "");
-  const out = path.join(dir, "endcard.mp4");
+  const out = path.join(dir, vertical ? "endcard-vertical.mp4" : "endcard.mp4");
   const fadeIn = (start) => `alpha='if(lt(t,${start}),0,if(lt(t,${start + 0.8}),(t-${start})/0.8,1))'`;
   const filter = [
-    `[0:v]${COVER},gblur=sigma=22,eq=brightness=-0.36:saturation=0.8,fps=${FPS},format=rgba[bg]`,
-    `[1:v]scale=520:-1,format=rgba,fade=t=in:st=0.2:d=0.8:alpha=1[logo]`,
-    `[bg][logo]overlay=(W-w)/2:H*0.22,format=yuv420p[withlogo]`,
-    `[withlogo]drawtext=fontfile='${FONT}':textfile='${textFile}':fontcolor=white:fontsize=68:line_spacing=18:x=(w-text_w)/2:y=h*0.52:${fadeIn(0.9)}[t1]`,
+    `[0:v]${coverFor(vertical)},gblur=sigma=22,eq=brightness=-0.36:saturation=0.8,fps=${FPS},format=rgba[bg]`,
+    `[1:v]scale=${vertical ? 600 : 520}:-1,format=rgba,fade=t=in:st=0.2:d=0.8:alpha=1[logo]`,
+    `[bg][logo]overlay=(W-w)/2:H*${vertical ? 0.3 : 0.22},format=yuv420p[withlogo]`,
+    `[withlogo]drawtext=fontfile='${FONT}':textfile='${textFile}':text_align=C:fontcolor=white:fontsize=${vertical ? 76 : 68}:line_spacing=18:x=(w-text_w)/2:y=h*${vertical ? 0.47 : 0.52}:${fadeIn(0.9)}[t1]`,
     `[t1]drawtext=fontfile='${FONT}':textfile='${subFile}':fontcolor=0xE6E8EB:fontsize=30:x=(w-text_w)/2:y=h*0.86:${fadeIn(1.4)}[v]`,
   ].join(";");
   await ffmpeg([
@@ -146,18 +168,20 @@ function findMusic() {
 
 /**
  * Builds the finished film.
- * @param {{clips: string[], heroPhoto: string, closingText: string, preview: boolean, dir: string}} opts
+ * vertical: 1080x1920 cut for TikTok/Reels. music: an explicit track (paid films only).
+ * @param {{clips: string[], heroPhoto: string, closingText: string, preview: boolean, dir: string,
+ *          vertical?: boolean, music?: string | null}} opts
  * @returns {Promise<{film: string, thumbnail: string, duration: number}>}
  */
-export async function assembleFilm({ clips, heroPhoto, closingText, preview, dir }) {
+export async function assembleFilm({ clips, heroPhoto, closingText, preview, dir, vertical = false, music: track = null }) {
   if (clips.length === 0) throw new Error("No clips to assemble.");
   const parts = [];
   for (const [i, clip] of clips.entries()) {
-    const out = path.join(dir, `norm-${String(i).padStart(2, "0")}.mp4`);
-    await normalise(clip, out);
+    const out = path.join(dir, `norm-${vertical ? "v" : ""}${String(i).padStart(2, "0")}.mp4`);
+    await normalise(clip, out, { vertical, index: i });
     parts.push(out);
   }
-  parts.push(await endCard(heroPhoto, closingText, preview, dir));
+  parts.push(await endCard(heroPhoto, closingText, preview, dir, vertical));
 
   // Crossfade chain.
   const durations = await Promise.all(parts.map(probeDuration));
@@ -186,7 +210,7 @@ export async function assembleFilm({ clips, heroPhoto, closingText, preview, dir
   }
 
   // Paid films: music, or a silent track so every player handles the file. Previews: no audio.
-  const music = preview ? null : findMusic();
+  const music = preview ? null : track ?? findMusic();
   const audioIndex = logoIndex;
   if (preview) {
     // no audio stream
@@ -200,7 +224,7 @@ export async function assembleFilm({ clips, heroPhoto, closingText, preview, dir
     chain.push(`[${audioIndex}:a]anull[aud]`);
   }
 
-  const film = path.join(dir, "film.mp4");
+  const film = path.join(dir, vertical ? "film-vertical.mp4" : "film.mp4");
   await ffmpeg([
     ...inputs, ...extraInputs,
     "-filter_complex", chain.join(";"),
@@ -210,7 +234,21 @@ export async function assembleFilm({ clips, heroPhoto, closingText, preview, dir
     "-movflags", "+faststart", film,
   ]);
 
-  const thumbnail = path.join(dir, "thumbnail.jpg");
-  await ffmpeg(["-ss", "1.5", "-i", film, "-frames:v", "1", "-vf", "scale=1280:-2", "-q:v", "3", thumbnail]);
+  const thumbnail = path.join(dir, vertical ? "thumbnail-vertical.jpg" : "thumbnail.jpg");
+  await ffmpeg([
+    "-ss", "1.5", "-i", film, "-frames:v", "1", "-vf", vertical ? "scale=-2:1280" : "scale=1280:-2", "-q:v", "3", thumbnail,
+  ]);
   return { film, thumbnail, duration: await probeDuration(film) };
+}
+
+/** Replaces a finished film's audio with a music track (video copied, not re-encoded). */
+export async function addMusic(film, music, out) {
+  const total = await probeDuration(film);
+  await ffmpeg([
+    "-i", film, "-stream_loop", "-1", "-i", music,
+    "-map", "0:v", "-map", "1:a",
+    "-af", `atrim=0:${total.toFixed(3)},afade=t=in:st=0:d=1,afade=t=out:st=${Math.max(0, total - 2.5).toFixed(3)}:d=2.5,volume=0.85`,
+    "-c:v", "copy", "-c:a", "aac", "-b:a", "160k", "-t", total.toFixed(3), "-movflags", "+faststart", out,
+  ]);
+  return out;
 }

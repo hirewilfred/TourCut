@@ -6,14 +6,15 @@ import { LogoMark } from "@/components/brand-logo";
 import { HostAuthForm } from "@/components/host/host-auth-form";
 import { HeroFilm } from "@/components/landing/hero-film";
 import { Highlight, Kicker } from "@/components/landing/highlight";
+import { PlatformMarquee } from "@/components/landing/platform-marquee";
 import { MobileCtaBar, SiteHeader } from "@/components/landing/site-header";
 import { DEFAULT_CLOSING_TEXT, DEFAULT_OFFER_PRICE } from "@/lib/constants";
 import { SHOWCASE, type Still } from "@/lib/showcase";
 
 export const metadata: Metadata = {
-  title: "TourCut — Cinematic listing films for Airbnb hosts",
+  title: "TourCut — Cinematic listing films for Airbnb, VRBO and MLS listings",
   description:
-    "Paste your Airbnb link and get a cinematic walkthrough film cut from your listing photos. No videographer, no shoot day, no blocked nights. Your first film is free.",
+    "Paste your Airbnb, VRBO or MLS link and get a cinematic walkthrough film cut from your listing photos, in 16:9 and 9:16 for TikTok and Reels. No videographer, no shoot day, no blocked nights. Your first film is free.",
 };
 
 const btnPrimary =
@@ -31,11 +32,14 @@ export default function LandingPage() {
       <SiteHeader />
       <main id="main">
         <Hero />
+        <PlatformMarquee />
         <StatStrip />
         <WhatYouGet />
+        <Stays />
         <HowItWorks />
         <Compare />
         <WhyVideo />
+        <AddOns />
         <Pricing />
         <Faq />
         <GetStarted />
@@ -58,7 +62,7 @@ function Hero() {
     <section className="px-4 pb-16 pt-14 sm:px-6 sm:pt-20 lg:px-8">
       <div className="mx-auto max-w-4xl text-center">
         <p className="text-[0.7rem] font-semibold uppercase tracking-[0.24em] text-slate">
-          For Airbnb &amp; short-term rental hosts
+          For Airbnb &amp; VRBO hosts and real estate agents
         </p>
         <h1 className="mt-5 text-[2.6rem] font-bold leading-[1.05] tracking-tight text-navy sm:text-6xl lg:text-7xl">
           Your listing photos,
@@ -66,8 +70,8 @@ function Hero() {
           <Highlight>cut into a film</Highlight> that books.
         </h1>
         <p className="mx-auto mt-7 max-w-2xl text-base leading-7 text-slate sm:text-lg sm:leading-8">
-          Paste your Airbnb link. TourCut turns the photos you already have into a cinematic walkthrough
-          film for your listing, your socials and your direct-booking site.{" "}
+          Paste your Airbnb, VRBO or MLS link. TourCut turns the photos you already have into a cinematic
+          walkthrough film for your listing, your socials and your direct-booking site.{" "}
           <strong className="font-semibold text-navy">
             No videographer. No shoot day. No blocked nights.
           </strong>
@@ -141,7 +145,7 @@ function WhatYouGet() {
     <section id="what-you-get" className="scroll-mt-20 px-4 py-24 sm:px-6 lg:px-8">
       <SectionHeading
         kicker="What you get"
-        sub="Everything a listing film needs, made from the photos already on your Airbnb page."
+        sub="Everything a listing film needs, made from the photos already on your listing."
       >
         One link in.
         <br />
@@ -294,7 +298,7 @@ function HowItWorks() {
   const steps = [
     {
       title: "Create your free account",
-      body: "Add your Airbnb link and 3 to 12 of your best listing photos. The same ones guests already see are perfect.",
+      body: "Add your Airbnb, VRBO or MLS link and 3 to 12 of your best photos. The ones already on your listing are perfect.",
     },
     {
       title: "We cut your film",
@@ -372,7 +376,7 @@ const LISTING_PHOTOS: Still[] = [
 
 function Compare() {
   const rows: { label: string; shoot: ReactNode; tourcut: ReactNode }[] = [
-    { label: "What you provide", shoot: "Access to the property", tourcut: "Your Airbnb link" },
+    { label: "What you provide", shoot: "Access to the property", tourcut: "Your listing link" },
     { label: "Blocked nights for filming", shoot: "Usually, to stage and shoot", tourcut: "None" },
     { label: "Scheduling", shoot: "Book around guests and weather", tourcut: "Not needed" },
     { label: "Try before you pay", shoot: <Cross />, tourcut: <Check /> },
@@ -497,6 +501,162 @@ function WhyVideo() {
   );
 }
 
+/* ───────────────────────── Every kind of stay ───────────────────────── */
+
+type Stay = { src: string; alt: string; label: string; kind: string };
+const STAYS: Stay[] = [
+  { src: "/stays/dusk-cabin.webp", alt: "Black A-frame cabin among pines at blue hour, windows glowing", label: "A-frame cabin", kind: "Short-term rental" },
+  { src: "/stays/lakeside-deck.webp", alt: "Lakeside deck with a stone fire pit and navy sofas at sunset", label: "Lakeside cottage", kind: "Airbnb · VRBO" },
+  { src: "/stays/condo-city.webp", alt: "Condo living room with floor-to-ceiling windows and a city skyline at dusk", label: "City condo", kind: "MLS listing" },
+  { src: "/stays/bedroom-view.webp", alt: "Bright bedroom with white linens opening to a lake view at sunrise", label: "Primary suite", kind: "Every bedroom" },
+  { src: "/stays/kitchen.webp", alt: "Modern farmhouse kitchen with a marble island and brass pendants", label: "Chef's kitchen", kind: "For sale" },
+  { src: "/stays/chalet.webp", alt: "Chalet great room with stone fireplace and snowy peaks through tall windows", label: "Mountain chalet", kind: "Ski season" },
+  { src: "/stays/beach-house.webp", alt: "Beach house porch with white Adirondack chairs and an ocean view", label: "Beach house", kind: "Summer stay" },
+  { src: "/stays/coffee.webp", alt: "Coffee pouring into a ceramic mug on an oak table by a window", label: "The cozy details", kind: "Close-ups" },
+];
+
+function StayTile({ stay, className = "", sizes }: { stay: Stay; className?: string; sizes: string }) {
+  return (
+    <figure className={`group relative overflow-hidden rounded-3xl bg-navy ${className}`}>
+      <Image
+        src={stay.src}
+        alt={stay.alt}
+        fill
+        sizes={sizes}
+        className="object-cover transition duration-[1.4s] ease-out group-hover:scale-[1.06] motion-reduce:transition-none motion-reduce:group-hover:scale-100"
+      />
+      <div aria-hidden="true" className="absolute inset-0 bg-gradient-to-t from-navy-deep/80 via-navy-deep/5 to-transparent" />
+      <span className="absolute left-4 top-4 rounded-full bg-navy-deep/45 px-2.5 py-1 text-[0.6rem] font-semibold uppercase tracking-[0.14em] text-white backdrop-blur-md">
+        {stay.kind}
+      </span>
+      <figcaption className="absolute inset-x-0 bottom-0 p-4 text-base font-bold text-white sm:p-5 sm:text-lg">
+        {stay.label}
+      </figcaption>
+    </figure>
+  );
+}
+
+function Stays() {
+  return (
+    <section id="stays" className="scroll-mt-20 bg-cream px-4 py-24 sm:px-6 lg:px-8">
+      <SectionHeading
+        kicker="Every kind of stay"
+        sub="Cabins, cottages, condos and chalets: if it photographs well, it films beautifully. Vacation rentals and homes for sale alike."
+      >
+        From cottage
+        <br />
+        <Highlight>to condo.</Highlight>
+      </SectionHeading>
+      <div className="mx-auto mt-14 grid max-w-6xl auto-rows-[180px] grid-cols-2 gap-3 sm:auto-rows-[220px] sm:gap-4 lg:grid-cols-4">
+        <StayTile stay={STAYS[0]} className="col-span-2 row-span-2" sizes="(min-width: 1024px) 50vw, 100vw" />
+        <StayTile stay={STAYS[1]} className="col-span-2" sizes="(min-width: 1024px) 50vw, 100vw" />
+        <StayTile stay={STAYS[2]} sizes="(min-width: 1024px) 25vw, 50vw" />
+        <StayTile stay={STAYS[3]} sizes="(min-width: 1024px) 25vw, 50vw" />
+        <StayTile stay={STAYS[4]} sizes="(min-width: 1024px) 25vw, 50vw" />
+        <StayTile stay={STAYS[5]} className="lg:col-span-2" sizes="(min-width: 1024px) 50vw, 50vw" />
+        <StayTile stay={STAYS[6]} sizes="(min-width: 1024px) 25vw, 50vw" />
+        <StayTile stay={STAYS[7]} className="col-span-2 lg:col-span-4 lg:row-span-1" sizes="100vw" />
+      </div>
+      <p className="mx-auto mt-6 max-w-6xl text-center text-xs text-slate">
+        Sample stays shown are illustrative. Your film is cut from your own listing photos.
+      </p>
+    </section>
+  );
+}
+
+/* ───────────────────────── Add-ons ───────────────────────── */
+
+function AddOns() {
+  return (
+    <section id="add-ons" className="scroll-mt-20 overflow-hidden px-4 py-24 sm:px-6 lg:px-8">
+      <div className="mx-auto grid max-w-6xl items-center gap-14 lg:grid-cols-[1.1fr_0.9fr]">
+        <div>
+          <div className="lg:[&>p]:justify-start">
+            <Kicker>Add-ons</Kicker>
+          </div>
+          <h2 className="mt-5 text-center text-4xl font-bold leading-[1.1] tracking-tight text-navy sm:text-5xl lg:text-left">
+            One film.
+            <br />
+            <Highlight>Every feed.</Highlight>
+          </h2>
+          <p className="mx-auto mt-5 max-w-xl text-center text-base leading-7 text-slate lg:mx-0 lg:text-left">
+            Your 1080p film is the master. Add a vertical cut for phones and an original score, made from the same
+            shots, with no new shoot and no wait for a new film.
+          </p>
+          <div className="mt-10 grid gap-4 sm:grid-cols-2">
+            <AddOnCard
+              price="$79"
+              title="Vertical cut"
+              tag="TikTok · Reels · Shorts"
+              body="Every shot reframed to 1080x1920 with a slow, deliberate pan, plus a vertical closing card."
+              icon={
+                <svg viewBox="0 0 24 24" className="h-5 w-5" aria-hidden="true">
+                  <rect x="6" y="2" width="12" height="20" rx="3" fill="none" stroke="currentColor" strokeWidth="2" />
+                  <path d="M10 18h4" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+                </svg>
+              }
+            />
+            <AddOnCard
+              price="$29"
+              title="Original music"
+              tag="Composed for your film"
+              body="A warm, upscale instrumental composed for your film and added to both the 16:9 and vertical versions."
+              icon={
+                <svg viewBox="0 0 24 24" className="h-5 w-5" aria-hidden="true">
+                  <path d="M9 18V5l11-2v13" fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" />
+                  <circle cx="6" cy="18" r="3" fill="none" stroke="currentColor" strokeWidth="2" />
+                  <circle cx="17" cy="16" r="3" fill="none" stroke="currentColor" strokeWidth="2" />
+                </svg>
+              }
+            />
+          </div>
+          <p className="mt-5 text-center text-xs text-slate lg:text-left">Prices in CAD, per listing film. Add them from your account once your film is ready.</p>
+        </div>
+
+        <div className="relative mx-auto flex w-full max-w-md items-center justify-center py-6">
+          <div aria-hidden="true" className="absolute inset-0 rounded-full bg-[radial-gradient(circle,rgba(255,77,77,0.25),transparent_65%)] blur-2xl" />
+          <div className="relative aspect-video w-[78%] -rotate-3 overflow-hidden rounded-2xl shadow-[0_30px_60px_-30px_rgba(11,37,64,0.8)] ring-4 ring-white">
+            <Image src="/stays/lakeside-deck.webp" alt="" fill sizes="340px" className="object-cover" />
+            <span className="absolute left-3 top-3 rounded-full bg-navy-deep/70 px-2.5 py-1 text-[0.6rem] font-bold uppercase tracking-[0.16em] text-white">
+              16:9 master
+            </span>
+          </div>
+          <div className="relative -ml-[30%] mt-24 w-[46%] rotate-2 rounded-[2.2rem] border-[7px] border-navy bg-navy p-0.5 shadow-[0_40px_80px_-30px_rgba(11,37,64,0.9)]">
+            <div className="absolute left-1/2 top-1.5 z-10 h-4 w-16 -translate-x-1/2 rounded-full bg-navy" aria-hidden="true" />
+            <div className="relative aspect-[9/16] overflow-hidden rounded-[1.8rem]">
+              <Image src="/stays/bath-tall.webp" alt="Vertical cut on a phone: a soaking tub beside a window at golden hour" fill sizes="200px" className="object-cover" />
+              <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/70 to-transparent p-3 pt-10">
+                <p className="text-[0.7rem] font-bold leading-tight text-white">Your next getaway starts here.</p>
+                <p className="mt-1 flex items-center gap-1 text-[0.55rem] text-white/80">
+                  <span aria-hidden="true">♪</span> Original score · TourCut
+                </p>
+              </div>
+              <span className="absolute right-2 top-7 rounded-full bg-coral px-2 py-0.5 text-[0.55rem] font-bold text-navy-deep">9:16</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+function AddOnCard({ price, title, tag, body, icon }: { price: string; title: string; tag: string; body: string; icon: ReactNode }) {
+  return (
+    <article className="rounded-3xl border border-sand-deep bg-cream p-6 transition hover:-translate-y-0.5 hover:shadow-[0_24px_48px_-28px_rgba(11,37,64,0.45)] motion-reduce:transition-none motion-reduce:hover:translate-y-0">
+      <div className="flex items-center justify-between">
+        <span className="grid h-10 w-10 place-items-center rounded-xl bg-navy text-coral">{icon}</span>
+        <span className="text-2xl font-bold tracking-tight text-navy">
+          {price}
+          <span className="ml-1 text-xs font-semibold text-slate">CAD</span>
+        </span>
+      </div>
+      <h3 className="mt-4 text-lg font-bold text-navy">{title}</h3>
+      <p className="text-[0.68rem] font-semibold uppercase tracking-[0.16em] text-coral-ink">{tag}</p>
+      <p className="mt-2 text-sm leading-6 text-slate">{body}</p>
+    </article>
+  );
+}
+
 /* ───────────────────────── Pricing ───────────────────────── */
 
 function Pricing() {
@@ -512,7 +672,7 @@ function Pricing() {
           price="$0"
           per="first film"
           points={[
-            "One listing film from your Airbnb link",
+            "One listing film from your Airbnb, VRBO or MLS link",
             "Watermarked preview on a private page",
             "Every bedroom and washroom included",
             "No card needed",
@@ -528,7 +688,7 @@ function Pricing() {
             "Unwatermarked 1080p master MP4",
             "Your own closing line on screen",
             "Post it on socials, YouTube and your booking site",
-            "Approve it from your preview page",
+            "Add a TikTok / Reels cut or music any time",
           ]}
           cta="Start with a free preview"
         />
@@ -611,7 +771,7 @@ function PriceCard({
 const FAQS: { q: string; a: string }[] = [
   {
     q: "What do I need to send you?",
-    a: "A free account, the link to your Airbnb listing and 3 to 12 photos of your place. The photos already on your listing work well, and we never change the property itself.",
+    a: "A free account, the link to your Airbnb, VRBO or MLS listing and 3 to 12 photos of your place. For Airbnb we can grab the photos from your listing for you. We never change the property itself.",
   },
   {
     q: "Does anyone need to visit my property?",
@@ -631,7 +791,11 @@ const FAQS: { q: string; a: string }[] = [
   },
   {
     q: "I host on VRBO or sell homes. Can TourCut help?",
-    a: "Airbnb listings are live today. Real estate and MLS listings are coming soon. Send us your link and we'll tell you what we can do now.",
+    a: "Yes. Pick VRBO or MLS when you request your film and paste your listing link. Some of those sites block automatic photo import, so you may need to add your photos yourself. It takes about a minute.",
+  },
+  {
+    q: "Can I get a vertical version for TikTok and Reels?",
+    a: "Yes. Once your 1080p film is ready, add the vertical cut and we reframe every shot to 1080x1920 with a slow pan, so nothing important falls off the edge of a phone screen. You can also add an original music track to both versions.",
   },
   {
     q: "I manage several properties. Is there a better rate?",
@@ -679,7 +843,7 @@ function GetStarted() {
           <span className="text-coral">with a film?</span>
         </h2>
         <p className="mx-auto mt-5 max-w-lg text-base leading-7 text-mist">
-          Create a free account, add your Airbnb link and a few photos, and we&apos;ll cut your first film free: a watermarked preview in your account.
+          Create a free account, add your Airbnb, VRBO or MLS link and a few photos, and we&apos;ll cut your first film free: a watermarked preview in your account.
         </p>
         <div className="mx-auto mt-10 max-w-2xl rounded-3xl border border-white/10 bg-navy/70 p-6 backdrop-blur-md sm:p-8">
           <HostAuthForm tone="dark" withListing />
@@ -703,7 +867,7 @@ function SiteFooter() {
             </span>
           </Link>
           <p className="mt-3 text-sm leading-6 text-slate">
-            Cinematic listing films for Airbnb and short-term rental hosts, cut from the photos you already have.
+            Cinematic listing films for Airbnb and VRBO hosts and real estate agents, cut from the photos you already have.
           </p>
         </div>
         <nav aria-label="Footer" className="grid grid-cols-2 gap-x-12 gap-y-3 text-sm text-slate">
@@ -712,10 +876,13 @@ function SiteFooter() {
           <a href="#what-you-get" className="hover:text-navy">What you get</a>
           <a href="#faq" className="hover:text-navy">FAQ</a>
           <a href="#compare" className="hover:text-navy">Compare</a>
+          <Link href="/brand" className="hover:text-navy">Brand guide</Link>
         </nav>
       </div>
       <p className="mx-auto mt-10 max-w-6xl border-t border-sand-deep pt-6 text-xs text-slate">
-        © TourCut. Airbnb is a trademark of Airbnb, Inc. TourCut is not affiliated with Airbnb.
+        © TourCut. Airbnb is a trademark of Airbnb, Inc. Vrbo is a trademark of Expedia, Inc. MLS® and REALTOR® are
+        trademarks controlled by The Canadian Real Estate Association (CREA) and the National Association of REALTORS®.
+        TourCut is not affiliated with or endorsed by any of them. Photos of sample stays are illustrative.
       </p>
     </footer>
   );

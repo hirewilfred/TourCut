@@ -1,15 +1,64 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { MIN_PASSWORD_LENGTH } from "@/lib/constants";
 import { PENDING_LISTING_KEY, browserSupabase } from "@/lib/supabase-browser";
 
 type Mode = "signup" | "login";
-type State = { kind: "idle" } | { kind: "sending" } | { kind: "error"; message: string };
+type State =
+  | { kind: "idle" }
+  | { kind: "sending" }
+  | { kind: "error"; message: string }
+  | { kind: "info"; message: string };
+
+/** Password field with a show / hide toggle. */
+export function PasswordInput({
+  name,
+  autoComplete,
+  minLength,
+  className,
+  id,
+  value,
+  onChange,
+}: {
+  name: string;
+  autoComplete: string;
+  minLength?: number;
+  className: string;
+  id?: string;
+  value?: string;
+  onChange?: (value: string) => void;
+}) {
+  const [visible, setVisible] = useState(false);
+  return (
+    <div className="relative">
+      <input
+        id={id}
+        name={name}
+        type={visible ? "text" : "password"}
+        required
+        minLength={minLength}
+        autoComplete={autoComplete}
+        value={value}
+        onChange={onChange ? (e) => onChange(e.target.value) : undefined}
+        className={`${className} w-full pr-20`}
+      />
+      <button
+        type="button"
+        onClick={() => setVisible((v) => !v)}
+        aria-pressed={visible}
+        aria-label={visible ? "Hide password" : "Show password"}
+        className="absolute inset-y-1.5 right-1.5 rounded-lg px-3 text-xs font-semibold opacity-80 transition hover:bg-black/10 hover:opacity-100"
+      >
+        {visible ? "Hide" : "Show"}
+      </button>
+    </div>
+  );
+}
 
 /**
- * Host sign-up / log-in. On the landing page it also takes the Airbnb link, which
+ * Host sign-up / log-in. On the landing page it also takes the listing link, which
  * is carried to /account so the host only has to add photos there.
  */
 export function HostAuthForm({
@@ -27,6 +76,24 @@ export function HostAuthForm({
   const [mode, setMode] = useState<Mode>(initialMode);
   const [state, setState] = useState<State>({ kind: "idle" });
   const dark = tone === "dark";
+  const formRef = useRef<HTMLFormElement>(null);
+
+  async function forgotPassword() {
+    const email = String(new FormData(formRef.current ?? undefined).get("email") ?? "").trim();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      setState({ kind: "error", message: "Enter your email above, then tap Forgot password." });
+      return;
+    }
+    setState({ kind: "sending" });
+    const { error } = await browserSupabase().auth.resetPasswordForEmail(email, {
+      redirectTo: `${window.location.origin}/account/reset`,
+    });
+    setState(
+      error && !/rate|seconds/i.test(error.message)
+        ? { kind: "error", message: "We couldn't send the reset email. Try again in a minute." }
+        : { kind: "info", message: `If ${email} has an account, a reset link is on its way. Check your inbox.` },
+    );
+  }
 
   async function onSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -44,8 +111,8 @@ export function HostAuthForm({
       setState({ kind: "error", message: `Use a password of at least ${MIN_PASSWORD_LENGTH} characters.` });
       return;
     }
-    if (withListing && mode === "signup" && !/airbnb\./i.test(listing)) {
-      setState({ kind: "error", message: "Paste the full link to your Airbnb listing, like airbnb.com/rooms/12345678." });
+    if (withListing && mode === "signup" && !/^(https?:\/\/)?[a-z0-9-]+(\.[a-z0-9-]+)+\/\S+/i.test(listing)) {
+      setState({ kind: "error", message: "Paste the full link to your Airbnb, VRBO or MLS listing." });
       return;
     }
 
@@ -97,10 +164,10 @@ export function HostAuthForm({
   const signup = mode === "signup";
 
   return (
-    <form onSubmit={onSubmit} noValidate className="grid gap-3 text-left">
+    <form ref={formRef} onSubmit={onSubmit} noValidate className="grid gap-3 text-left">
       {withListing && signup ? (
         <label className="grid gap-1.5">
-          <span className={`text-xs font-semibold ${label}`}>Your Airbnb listing link</span>
+          <span className={`text-xs font-semibold ${label}`}>Your Airbnb, VRBO or MLS listing link</span>
           <input
             name="listing_url"
             type="url"
@@ -125,19 +192,29 @@ export function HostAuthForm({
           </label>
         ) : null}
       </div>
-      <label className="grid gap-1.5">
-        <span className={`text-xs font-semibold ${label}`}>
-          Password{signup ? <span className="font-normal opacity-80"> (at least {MIN_PASSWORD_LENGTH} characters)</span> : null}
-        </span>
-        <input
+      <div className="grid gap-1.5">
+        <div className="flex items-baseline justify-between gap-3">
+          <label htmlFor="tourcut-password" className={`text-xs font-semibold ${label}`}>
+            Password{signup ? <span className="font-normal opacity-80"> (at least {MIN_PASSWORD_LENGTH} characters)</span> : null}
+          </label>
+          {!signup ? (
+            <button
+              type="button"
+              onClick={() => void forgotPassword()}
+              className={`text-xs font-semibold underline underline-offset-4 ${dark ? "text-mist hover:text-white" : "text-slate hover:text-navy"}`}
+            >
+              Forgot password?
+            </button>
+          ) : null}
+        </div>
+        <PasswordInput
+          id="tourcut-password"
           name="password"
-          type="password"
-          required
           minLength={signup ? MIN_PASSWORD_LENGTH : undefined}
           autoComplete={signup ? "new-password" : "current-password"}
           className={input}
         />
-      </label>
+      </div>
       {/* Honeypot for bots; hidden from people and assistive tech */}
       <div aria-hidden="true" className="absolute -left-[9999px] h-0 w-0 overflow-hidden">
         <label>
@@ -152,6 +229,11 @@ export function HostAuthForm({
             dark ? "border-danger/40 bg-danger/10 text-white" : "border-coral-ink/30 bg-white text-coral-ink"
           }`}
         >
+          {state.message}
+        </p>
+      ) : null}
+      {state.kind === "info" ? (
+        <p role="status" className={`rounded-xl border px-4 py-3 text-sm ${dark ? "border-aqua/40 bg-aqua/10 text-white" : "border-aqua/50 bg-white text-navy"}`}>
           {state.message}
         </p>
       ) : null}

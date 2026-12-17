@@ -111,7 +111,17 @@ export function JobCard({
         </div>
         <p className="text-[0.68rem] uppercase tracking-[0.16em] text-fog">
           {listingTypeLabel(job)}
-          {` · ${job.tier === "preview" ? "Free preview" : isPhotos ? "Enhanced photos" : "Full film"}`}
+          {` · ${
+            job.tier === "preview"
+              ? "Free preview"
+              : isPhotos
+                ? "Enhanced photos"
+                : job.tier === "vertical"
+                  ? "Vertical cut add-on"
+                  : job.tier === "music"
+                    ? "Music add-on"
+                    : "Full film"
+          }`}
           {job.photo_paths.length ? ` · ${job.photo_paths.length} photos` : ""}
           {duration ? ` · ${duration}` : ""}
         </p>

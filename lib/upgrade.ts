@@ -10,6 +10,27 @@ export function filmPrice(): { cents: number; currency: string; label: string } 
   return { cents: amount, currency, label: `$${(amount / 100).toFixed(0)} ${currency.toUpperCase()}` };
 }
 
+export type Addon = "vertical" | "music";
+export const ADDONS: Addon[] = ["vertical", "music"];
+
+/** Add-on prices in cents (same currency as the film). Vertical $79, music $29 by default. */
+export function addonPrice(addon: Addon): { cents: number; currency: string; label: string; name: string; description: string } {
+  const env = addon === "vertical" ? process.env.TOURCUT_VERTICAL_PRICE_CENTS : process.env.TOURCUT_MUSIC_PRICE_CENTS;
+  const cents = Number.parseInt(env ?? "", 10);
+  const amount = Number.isFinite(cents) && cents >= 100 ? cents : addon === "vertical" ? 7900 : 2900;
+  const currency = (process.env.TOURCUT_FILM_CURRENCY ?? "cad").toLowerCase();
+  return {
+    cents: amount,
+    currency,
+    label: `$${(amount / 100).toFixed(0)} ${currency.toUpperCase()}`,
+    name: addon === "vertical" ? "TourCut vertical cut (TikTok / Reels)" : "TourCut music track",
+    description:
+      addon === "vertical"
+        ? "Your 1080p film reframed to 1080x1920 for TikTok, Instagram Reels and YouTube Shorts."
+        : "An original instrumental score added to your 1080p film and its vertical cut.",
+  };
+}
+
 export function stripeConfigured(): boolean {
   return Boolean(process.env.STRIPE_SECRET_KEY?.trim());
 }
@@ -44,6 +65,7 @@ export type CheckoutSession = {
  */
 export async function fulfilCheckout(session: CheckoutSession): Promise<{ ok: boolean; jobId?: string; error?: string }> {
   if (session.payment_status !== "paid") return { ok: false, error: "not_paid" };
+  if (session.metadata?.kind === "addon") return fulfilAddon(session);
   const previewId = session.metadata?.preview_id ?? session.client_reference_id ?? "";
   const ownerId = session.metadata?.owner_id ?? "";
   if (!previewId || !ownerId) return { ok: false, error: "missing_metadata" };
@@ -76,4 +98,27 @@ export function verifyStripeSignature(payload: string, header: string | null, se
     const given = Buffer.from(sig);
     return given.length === expected.length && timingSafeEqual(given, expected);
   });
+}
+
+/** Queues a paid add-on (vertical cut or music). Idempotent per film and add-on. */
+async function fulfilAddon(session: CheckoutSession): Promise<{ ok: boolean; jobId?: string; error?: string }> {
+  const filmId = session.metadata?.film_id ?? "";
+  const ownerId = session.metadata?.owner_id ?? "";
+  const addon = session.metadata?.addon ?? "";
+  if (!filmId || !ownerId || !ADDONS.includes(addon as Addon)) return { ok: false, error: "missing_metadata" };
+  const admin = createAdminSupabase();
+  if (!admin) return { ok: false, error: "no_service_key" };
+  const { data, error } = await admin.rpc("create_addon", {
+    p_film_id: filmId,
+    p_owner: ownerId,
+    p_addon: addon,
+    p_source: "stripe",
+    p_stripe_session: session.id,
+  });
+  if (error) {
+    console.error("create_addon failed", error.message);
+    return { ok: false, error: error.message };
+  }
+  await triggerRender();
+  return { ok: true, jobId: data as string };
 }
