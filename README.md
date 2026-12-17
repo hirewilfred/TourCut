@@ -8,9 +8,18 @@ The UI follows the TourCut brand guide in [`brand/`](./brand/README.md): navy, c
 
 ## Routes
 
-- `/` is the public landing page for Airbnb hosts. Its "Get my free film" form posts to `/api/free-film`, which forwards the request to Pivot (`event_type: "free_film_request"`). The hero film and page photos come from `public/films/french-river/` (see `lib/showcase.ts`).
+- `/` is the public landing page for Airbnb hosts. Its form creates a host account (`/api/account/signup`) and sends the host to `/account`. The hero film and page photos come from `public/films/french-river/` (see `lib/showcase.ts`).
+- `/account` is the host area: log in, add the Airbnb link and 3 to 12 photos, request the one free preview, and watch it under "My films".
 - `/studio` is the studio desk (noindex, optionally gated by `STUDIO_PASSCODE`).
 - `/preview/[slug]` is the public preview page for hosts.
+
+## Host accounts and free previews
+
+- Hosts sign up with email and password (Supabase Auth). Accounts are created already confirmed by the server, so sign-up doesn't depend on Supabase's email sender.
+- Photos upload straight from the browser to the private `listing-photos` bucket under `hosts/<user id>/...`. Storage policies only let a host write into their own folder.
+- `POST /api/host/preview` calls the database function `request_free_preview`, which checks the listing link, photo ownership, **one free preview per account** (also a unique index) and a cap of 25 free previews a day, then queues a `preview` job and starts the render worker.
+- Hosts read their films through `my_films()`, which returns only host-safe columns. The jobs table has no public policies; the studio and preview pages read it with the service-role key.
+- Previews are watermarked on every frame: tiled diagonal TourCut logos plus a large "PREVIEW" mark (`worker/film.mjs`, `watermarkPlate`).
 
 ## Studio
 
@@ -30,7 +39,7 @@ cp .env.example .env.local
 npm run dev
 ```
 
-Environment variables are documented in `.env.example`. `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` fall back to the existing TourCut Supabase project when unset. The `listing_video_jobs` table and `listing-videos` storage bucket already exist — this app does not create them.
+Environment variables are documented in `.env.example`. `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` fall back to the TourCut Supabase project when unset. The schema (table, buckets, storage policies, host functions) is in `supabase/migrations/`.
 
 `PIVOT_WEBHOOK_URL` and `PIVOT_WEBHOOK_SECRET` notify Pivot after each queued insert (`event_type: "render"`) and after each approval (`event_type: "approve_and_pitch"`). If either is missing, the row is still saved and the API returns a non-fatal notice.
 

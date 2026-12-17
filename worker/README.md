@@ -14,7 +14,8 @@ Runs in GitHub Actions: `.github/workflows/render.yml`.
    changing the property or adding people, text or objects. A clip that fails falls back to a
    photo-motion move so the film still finishes.
 4. **Assemble** with ffmpeg (`film.mjs`): 1920×1080, 30 fps, crossfades, a closing card with the
-   TourCut logo and the closing line, a 40% logo watermark on previews, and music if
+   TourCut logo and the closing line, a full-frame watermark on previews (tiled diagonal logos
+   plus a large "PREVIEW" mark), and music if
    `assets/music.mp3` exists (otherwise silent).
 5. **Upload** the MP4 and a thumbnail to the public `listing-videos` bucket and mark the job `ready`
    (or `failed` with the reason). The shot plan is saved in `listing_video_jobs.shot_plan`.

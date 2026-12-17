@@ -19,7 +19,7 @@ import { ENHANCE_MODEL, aiEnhance, ffmpegEnhance, zipFiles } from "./enhance.mjs
 import { assembleFilm, photoMotionClip } from "./film.mjs";
 import { DEFAULT_MOVES, PLANNER_SYSTEM, SHOT_GUARDRAILS, plannerUserText } from "./prompts.mjs";
 
-const SUPABASE_URL = process.env.SUPABASE_URL || "https://mhkercoydgobtbpyuxqr.supabase.co";
+const SUPABASE_URL = process.env.SUPABASE_URL || "https://bmwlwrondakkgyppppox.supabase.co";
 const VIDEO_MODEL = process.env.VIDEO_MODEL || "klingai/kling-v2.6-i2v";
 const PLANNER_MODEL = process.env.PLANNER_MODEL || "google/gemini-2.5-flash";
 const MAX_FILMS_PER_DAY = Number(process.env.MAX_FILMS_PER_DAY || 10);
@@ -27,7 +27,8 @@ const MAX_JOBS_PER_RUN = Number(process.env.MAX_JOBS_PER_RUN || 3);
 const CLIP_CONCURRENCY = 3;
 const PHOTO_BUCKET = "listing-photos";
 const VIDEO_BUCKET = "listing-videos";
-const PHOTO_PATH = /^uploads\/[0-9a-f-]{36}\/\d{2}\.(jpg|png)$/;
+// Studio uploads: uploads/<batch>/NN.jpg. Host uploads: hosts/<user id>/<batch>/NN.jpg.
+const PHOTO_PATH = /^(uploads\/[0-9a-f-]{36}|hosts\/[0-9a-f-]{36}\/[0-9a-f-]{36})\/\d{2}\.(jpg|png)$/;
 
 const log = (...args) => console.log(new Date().toISOString(), ...args);
 

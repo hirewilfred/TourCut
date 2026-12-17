@@ -3,7 +3,7 @@ import Image from "next/image";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { LogoMark } from "@/components/brand-logo";
-import { FreeFilmForm } from "@/components/landing/free-film-form";
+import { HostAuthForm } from "@/components/host/host-auth-form";
 import { HeroFilm } from "@/components/landing/hero-film";
 import { Highlight, Kicker } from "@/components/landing/highlight";
 import { MobileCtaBar, SiteHeader } from "@/components/landing/site-header";
@@ -293,8 +293,8 @@ function PreviewVisual() {
 function HowItWorks() {
   const steps = [
     {
-      title: "Paste your Airbnb link",
-      body: "Drop in your listing URL. We pull the photos you already published, so there's nothing to upload.",
+      title: "Create your free account",
+      body: "Add your Airbnb link and 3 to 12 of your best listing photos. The same ones guests already see are perfect.",
     },
     {
       title: "We cut your film",
@@ -302,7 +302,7 @@ function HowItWorks() {
     },
     {
       title: "Preview, then post",
-      body: "Watch the watermarked preview. License the 1080p master and post it to Instagram, TikTok, YouTube or your own site.",
+      body: "Watch the watermarked preview in your account. License the 1080p master and post it to Instagram, TikTok, YouTube or your own site.",
     },
   ];
   return (
@@ -611,7 +611,7 @@ function PriceCard({
 const FAQS: { q: string; a: string }[] = [
   {
     q: "What do I need to send you?",
-    a: "Just the link to your Airbnb listing and an email for your preview. We work from the photos already on your listing, so there's nothing to upload.",
+    a: "A free account, the link to your Airbnb listing and 3 to 12 photos of your place. The photos already on your listing work well, and we never change the property itself.",
   },
   {
     q: "Does anyone need to visit my property?",
@@ -679,10 +679,10 @@ function GetStarted() {
           <span className="text-coral">with a film?</span>
         </h2>
         <p className="mx-auto mt-5 max-w-lg text-base leading-7 text-mist">
-          Send us your Airbnb link. Your first film is free, and we&apos;ll email you the preview.
+          Create a free account, add your Airbnb link and a few photos, and we&apos;ll cut your first film free: a watermarked preview in your account.
         </p>
         <div className="mx-auto mt-10 max-w-2xl rounded-3xl border border-white/10 bg-navy/70 p-6 backdrop-blur-md sm:p-8">
-          <FreeFilmForm tone="dark" />
+          <HostAuthForm tone="dark" withListing />
         </div>
       </div>
     </section>

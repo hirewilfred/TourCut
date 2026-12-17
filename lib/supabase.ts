@@ -4,30 +4,42 @@ import {
   SUPABASE_URL_FALLBACK,
 } from "@/lib/constants";
 
+const NO_SESSION = {
+  persistSession: false,
+  autoRefreshToken: false,
+  detectSessionInUrl: false,
+} as const;
+
+export function supabaseUrl(): string {
+  return process.env.NEXT_PUBLIC_SUPABASE_URL || SUPABASE_URL_FALLBACK;
+}
+
+export function supabasePublishableKey(): string {
+  return (
+    process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ||
+    SUPABASE_PUBLISHABLE_KEY_FALLBACK
+  );
+}
+
 /**
  * Server-only client with the service-role key (bypasses row-level security).
- * Used to queue jobs and to sign photo uploads. Returns null when the key is not set.
+ * The studio, host sign-up and photo signing use it. Returns null when the key is not set.
  */
 export function createAdminSupabase() {
   const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
   if (!key) return null;
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL || SUPABASE_URL_FALLBACK;
-  return createClient(url, key, {
-    auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
-  });
+  return createClient(supabaseUrl(), key, { auth: NO_SESSION });
 }
 
+/** Anonymous client: row-level security applies, so it sees almost nothing. */
 export function createSupabase() {
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL || SUPABASE_URL_FALLBACK;
-  const key =
-    process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ||
-    SUPABASE_PUBLISHABLE_KEY_FALLBACK;
+  return createClient(supabaseUrl(), supabasePublishableKey(), { auth: NO_SESSION });
+}
 
-  return createClient(url, key, {
-    auth: {
-      persistSession: false,
-      autoRefreshToken: false,
-      detectSessionInUrl: false,
-    },
+/** Server client that acts as a signed-in host (their access token from the browser). */
+export function createUserSupabase(accessToken: string) {
+  return createClient(supabaseUrl(), supabasePublishableKey(), {
+    auth: NO_SESSION,
+    global: { headers: { Authorization: `Bearer ${accessToken}` } },
   });
 }

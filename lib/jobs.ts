@@ -17,6 +17,17 @@ const JOB_COLUMNS =
 
 const PREVIEW_SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
+/**
+ * The jobs table has no public policies (it holds host emails), so the studio and
+ * preview pages read it with the service-role key. Without the key, reads return
+ * nothing and writes fail with a clear log line.
+ */
+function db() {
+  const admin = createAdminSupabase();
+  if (!admin) console.error("SUPABASE_SERVICE_ROLE_KEY is not set; listing_video_jobs is unreadable");
+  return admin ?? createSupabase();
+}
+
 function isStatus(value: unknown): value is JobStatus {
   return (
     typeof value === "string" &&
@@ -111,7 +122,7 @@ function asJob(data: unknown): ListingVideoJob | null {
 export async function listJobs(): Promise<
   { ok: true; jobs: ListingVideoJob[] } | { ok: false; message: string }
 > {
-  const supabase = createSupabase();
+  const supabase = db();
   const { data, error } = await supabase
     .from("listing_video_jobs")
     .select(JOB_COLUMNS)
@@ -131,7 +142,7 @@ export async function getJob(
 ): Promise<
   { ok: true; job: ListingVideoJob | null } | { ok: false; message: string }
 > {
-  const supabase = createSupabase();
+  const supabase = db();
   const { data, error } = await supabase
     .from("listing_video_jobs")
     .select(JOB_COLUMNS)
@@ -156,7 +167,7 @@ export async function getReadyJobBySlug(
     return { ok: true, job: null };
   }
 
-  const supabase = createSupabase();
+  const supabase = db();
   const { data, error } = await supabase
     .from("listing_video_jobs")
     .select(JOB_COLUMNS)
@@ -177,8 +188,7 @@ export async function insertQueuedJobs(
 ): Promise<
   { ok: true; jobs: ListingVideoJob[] } | { ok: false; message: string }
 > {
-  // Inserts go through the service-role client when it is configured.
-  const supabase = createAdminSupabase() ?? createSupabase();
+  const supabase = db();
   const rows = commission.listing_urls.map((listingUrl) => ({
     listing_url: listingUrl,
     listing_type: commission.listing_type,
@@ -226,15 +236,6 @@ type ApprovalWebhookPayload = {
   preview_url: string;
 };
 
-type FreeFilmWebhookPayload = {
-  event_type: "free_film_request";
-  listing_url: string;
-  email: string;
-  name: string | null;
-  source: "landing";
-  requested_at: string;
-};
-
 export type WebhookNotice = {
   notice: string | null;
 };
@@ -273,7 +274,7 @@ function approvalNotice(
 async function postWebhook(
   url: string,
   secret: string,
-  payload: ApprovalWebhookPayload | FreeFilmWebhookPayload,
+  payload: ApprovalWebhookPayload,
 ): Promise<boolean> {
   try {
     const response = await fetch(url, {
@@ -339,7 +340,7 @@ async function writeApproval(
 ): Promise<WriteApprovalResult> {
   const now = new Date().toISOString();
   const host = hostUpdate(existing, input);
-  const supabase = createSupabase();
+  const supabase = db();
   const { data, error } = await supabase
     .from("listing_video_jobs")
     .update({
@@ -485,33 +486,4 @@ export async function approveAndPitch(
     webhookDispatched: webhook.webhookDispatched,
     notice: webhook.notice,
   };
-}
-
-export type FreeFilmRequest = {
-  listing_url: string;
-  email: string;
-  name: string | null;
-};
-
-/**
- * Forwards a public "free film" request from the landing page to Pivot.
- * Nothing is written to Supabase: the request only exists if Pivot accepts it.
- */
-export async function requestFreeFilm(
-  request: FreeFilmRequest,
-): Promise<{ ok: true } | { ok: false; reason: "unconfigured" | "rejected" }> {
-  const config = webhookConfig();
-  if (!config.ok) {
-    console.error("free film request dropped: Pivot webhook", config.reason);
-    return { ok: false, reason: "unconfigured" };
-  }
-  const accepted = await postWebhook(config.url, config.secret, {
-    event_type: "free_film_request",
-    listing_url: request.listing_url,
-    email: request.email,
-    name: request.name,
-    source: "landing",
-    requested_at: new Date().toISOString(),
-  });
-  return accepted ? { ok: true } : { ok: false, reason: "rejected" };
 }
