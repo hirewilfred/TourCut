@@ -24,7 +24,7 @@ A daily cap (`MAX_FILMS_PER_DAY`, default 10) stops runaway spend.
 
 ## Free mode (no AI spend)
 
-With no `AI_GATEWAY_API_KEY` secret, or with the Actions variable `VIDEO_MODEL` set to `none`,
+With no `AI_GATEWAY_API_KEY` and no `KIE_API_KEY` secret, or with the Actions variable `VIDEO_MODEL` set to `none`,
 the worker makes no paid AI calls: shots are slow pan-and-zoom moves on the photos (ffmpeg),
 with the same edit, closing card and preview watermark. Use it to test the full flow at no cost.
 Add the key (and remove `VIDEO_MODEL=none`) to switch back to AI camera motion.
@@ -32,6 +32,19 @@ The shot plan records `photo-motion (free mode)` so free films are easy to spot.
 
 Other AI Gateway video models work by setting `VIDEO_MODEL`, e.g.
 `spacexai/grok-imagine-video-1.5-lite` (untested here).
+
+## kie.ai clips (Wan 3.0 / "HappyWan", 1080p)
+
+With the `KIE_API_KEY` secret set, every clip is made on kie.ai instead of the AI Gateway.
+The default model is `wan/3-0-video` at `1080P`, 16:9, 5 s, with no audio.
+Override these with the Actions variables `KIE_VIDEO_MODEL` and `KIE_RESOLUTION`
+(for example `kling-2.6/image-to-video`, or `720P` to cut cost).
+The worker creates a task, polls it every 8 s for up to 12 minutes, and downloads the result.
+The shot planner still uses the AI Gateway if `AI_GATEWAY_API_KEY` is set. Without that key,
+the worker uses the default shot plan.
+
+Measured: one 5 s Kling 2.6 clip took 130 s and cost 63 kie.ai credits. Wan 3.0 1080p has not been measured yet,
+so check the kie.ai credit log after the first preview.
 
 ## Cost (Vercel AI Gateway list prices, USD)
 
@@ -47,9 +60,10 @@ The shot planner costs a fraction of a cent per film.
 GitHub → repo **Settings → Secrets and variables → Actions → Secrets**:
 
 - `AI_GATEWAY_API_KEY`: Vercel dashboard → AI Gateway → API Keys. AI Gateway needs credit.
+- `KIE_API_KEY` (optional, replaces the gateway for clips): kie.ai → API Key.
 - `SUPABASE_SERVICE_ROLE_KEY`: Supabase → Project Settings → API keys (service role / secret key).
 
-Optional **Variables**: `VIDEO_MODEL`, `PLANNER_MODEL`, `MAX_FILMS_PER_DAY`, `SUPABASE_URL`.
+Optional **Variables**: `VIDEO_MODEL`, `KIE_VIDEO_MODEL`, `KIE_RESOLUTION`, `PLANNER_MODEL`, `MAX_FILMS_PER_DAY`, `SUPABASE_URL`.
 
 ## Music
 
