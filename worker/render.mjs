@@ -21,6 +21,11 @@ import { DEFAULT_MOVES, PLANNER_SYSTEM, SHOT_GUARDRAILS, plannerUserText } from 
 
 const SUPABASE_URL = process.env.SUPABASE_URL || "https://bmwlwrondakkgyppppox.supabase.co";
 const VIDEO_MODEL = process.env.VIDEO_MODEL || "klingai/kling-v2.6-i2v";
+// Free mode: no paid AI calls. Shots are slow pan-and-zoom moves on the photos
+// (ffmpeg), so the whole pipeline can be tested at no cost. On when VIDEO_MODEL is
+// "none" / "free" / "photo-motion", or automatically when there is no AI Gateway key.
+const FREE_MODE =
+  ["none", "free", "photo-motion"].includes(VIDEO_MODEL.toLowerCase()) || !process.env.AI_GATEWAY_API_KEY;
 const PLANNER_MODEL = process.env.PLANNER_MODEL || "google/gemini-2.5-flash";
 const MAX_FILMS_PER_DAY = Number(process.env.MAX_FILMS_PER_DAY || 10);
 const MAX_JOBS_PER_RUN = Number(process.env.MAX_JOBS_PER_RUN || 3);
@@ -72,7 +77,7 @@ function parsePlan(text, count, tier) {
 }
 
 async function planShots(job, photoUrls) {
-  if (!process.env.AI_GATEWAY_API_KEY) return { shots: defaultPlan(photoUrls.length, job.tier), planner: "default" };
+  if (FREE_MODE) return { shots: defaultPlan(photoUrls.length, job.tier), planner: "default" };
   try {
     const { text } = await generateText({
       model: PLANNER_MODEL,
@@ -222,8 +227,8 @@ async function enhanceAll(photoFiles, dir, notes, useAi) {
 }
 
 async function processPhotosJob(db, job, photoFiles, dir) {
-  const results = await enhanceAll(photoFiles, dir, job.notes, true);
-  if (results.every((r) => r.engine === "ffmpeg")) {
+  const results = await enhanceAll(photoFiles, dir, job.notes, !FREE_MODE);
+  if (!FREE_MODE && results.every((r) => r.engine === "ffmpeg")) {
     throw new Error("Every AI enhance failed. Check the AI Gateway key and credit balance.");
   }
   const store = db.storage.from(VIDEO_BUCKET);
@@ -261,7 +266,7 @@ async function processJob(db, job) {
     const paths = (job.photo_paths || []).filter((p) => PHOTO_PATH.test(p));
     const minimum = job.tier === "photos" ? 1 : job.tier === "preview" ? 3 : 4;
     if (paths.length < minimum) throw new Error(`Needs at least ${minimum} uploaded photos; found ${paths.length}.`);
-    if (!process.env.AI_GATEWAY_API_KEY) throw new Error("AI_GATEWAY_API_KEY is not set in GitHub Actions secrets.");
+    if (FREE_MODE) log(`job ${job.id}: free mode (no AI calls): pan-and-zoom shots`);
 
     await setProgress(db, job.id, "Getting your photos ready", 5);
     const photoFiles = [];
@@ -288,7 +293,7 @@ async function processJob(db, job) {
     log(`job ${job.id}: ${shots.length} shots planned by ${planner}`);
     await setProgress(db, job.id, `Filming shot 1 of ${shots.length}`, 15);
     const clips = await makeClips({
-      shots, photoFiles, photoUrls, tier: job.tier, dir, useAi: true,
+      shots, photoFiles, photoUrls, tier: job.tier, dir, useAi: !FREE_MODE,
       onClipDone: (done, total) =>
         setProgress(
           db, job.id,
@@ -296,7 +301,7 @@ async function processJob(db, job) {
           15 + (65 * done) / total,
         ),
     });
-    if (clips.every((c) => c.engine === "photo-motion")) {
+    if (!FREE_MODE && clips.every((c) => c.engine === "photo-motion")) {
       throw new Error("Every AI clip failed. Check the AI Gateway key and credit balance.");
     }
 
@@ -329,7 +334,7 @@ async function processJob(db, job) {
       duration_seconds: Math.round(duration * 10) / 10,
       completed_at: new Date().toISOString(),
       error_message: null,
-      shot_plan: { planner, video_model: VIDEO_MODEL, shots: shots.map((s, i) => ({ ...s, engine: clips[i].engine })) },
+      shot_plan: { planner, video_model: FREE_MODE ? "photo-motion (free mode)" : VIDEO_MODEL, shots: shots.map((s, i) => ({ ...s, engine: clips[i].engine })) },
     });
     log(`job ${job.id}: ready (${duration.toFixed(1)} s)`);
   } catch (error) {
