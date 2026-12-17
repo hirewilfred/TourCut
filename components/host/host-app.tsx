@@ -3,7 +3,7 @@
 import type { Session } from "@supabase/supabase-js";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { HostAuthForm } from "@/components/host/host-auth-form";
-import { HOST_MAX_PHOTOS, HOST_MIN_PHOTOS, MAX_PHOTO_BYTES, PHOTO_BUCKET } from "@/lib/constants";
+import { DEFAULT_OFFER_PRICE, HOST_MAX_PHOTOS, HOST_MIN_PHOTOS, MAX_PHOTO_BYTES, PHOTO_BUCKET } from "@/lib/constants";
 import { PENDING_LISTING_KEY, browserSupabase } from "@/lib/supabase-browser";
 
 type Film = {
@@ -21,7 +21,16 @@ type Film = {
   render_progress: number | null;
   render_started_at: string | null;
   queue_position: number | null;
+  parent_job_id: string | null;
+  upgraded: boolean;
 };
+
+type Account = { demo: boolean; can_request_preview: boolean };
+
+async function accessToken(fallback: Session): Promise<string> {
+  const { data } = await browserSupabase().auth.getSession();
+  return data.session?.access_token ?? fallback.access_token;
+}
 
 const card = "rounded-3xl border border-white/10 bg-navy/70 p-6 backdrop-blur-md sm:p-8";
 
@@ -58,19 +67,53 @@ export function HostApp() {
 
 function Dashboard({ session }: { session: Session }) {
   const [films, setFilms] = useState<Film[] | null>(null);
+  const [account, setAccount] = useState<Account | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   const firstName =
     typeof session.user.user_metadata?.first_name === "string" ? session.user.user_metadata.first_name : "";
 
   const load = useCallback(async () => {
-    const { data, error } = await browserSupabase().rpc("my_films");
+    const supabase = browserSupabase();
+    const [{ data, error }, { data: acct }] = await Promise.all([supabase.rpc("my_films"), supabase.rpc("my_account")]);
     if (error) {
       setLoadError("We couldn't load your films. Refresh to try again.");
       return;
     }
     setLoadError(null);
     setFilms((data ?? []) as Film[]);
+    const row = (acct as Account[] | null)?.[0];
+    if (row) setAccount(row);
   }, []);
+
+  // Back from Stripe Checkout: confirm the payment and queue the 1080p film.
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const checkout = params.get("checkout");
+    if (!checkout) return;
+    window.history.replaceState(null, "", window.location.pathname);
+    if (checkout !== "success") {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- one-time notice from the return URL
+      setNotice("Checkout was cancelled. Your preview is still here whenever you're ready.");
+      return;
+    }
+    const sessionId = params.get("session_id") ?? "";
+    setNotice("Confirming your payment…");
+    void (async () => {
+      const response = await fetch("/api/host/upgrade/confirm", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${await accessToken(session)}` },
+        body: JSON.stringify({ session_id: sessionId }),
+      }).catch(() => null);
+      const body = (await response?.json().catch(() => null)) as { error?: string } | null;
+      setNotice(
+        response?.ok
+          ? "Payment received. Your 1080p film is on its way below."
+          : (body?.error ?? "Payment received. We'll start your film shortly."),
+      );
+      await load();
+    })();
+  }, [load, session]);
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- initial fetch
@@ -84,7 +127,7 @@ function Dashboard({ session }: { session: Session }) {
     return () => window.clearInterval(timer);
   }, [active, load]);
 
-  const hasPreview = films?.some((f) => f.tier === "preview") ?? false;
+  const canRequest = account ? account.can_request_preview : !(films?.some((f) => f.tier === "preview") ?? false);
 
   return (
     <div className="grid gap-6">
@@ -93,7 +136,14 @@ function Dashboard({ session }: { session: Session }) {
           <h1 className="text-3xl font-bold tracking-tight text-white">
             {firstName ? `Welcome, ${firstName}` : "Your films"}
           </h1>
-          <p className="mt-1 text-sm text-fog">{session.user.email}</p>
+          <p className="mt-1 text-sm text-fog">
+            {session.user.email}
+            {account?.demo ? (
+              <span className="ml-2 rounded-full bg-amber/15 px-2 py-0.5 text-xs font-semibold text-amber">
+                Demo account
+              </span>
+            ) : null}
+          </p>
         </div>
         <button
           type="button"
@@ -104,8 +154,14 @@ function Dashboard({ session }: { session: Session }) {
         </button>
       </div>
 
-      {films !== null && !hasPreview ? (
-        <PreviewRequest session={session} firstName={firstName} onQueued={load} />
+      {notice ? (
+        <p role="status" className="rounded-xl border border-aqua/40 bg-aqua/10 px-4 py-3 text-sm text-white">
+          {notice}
+        </p>
+      ) : null}
+
+      {films !== null && canRequest ? (
+        <PreviewRequest session={session} firstName={firstName} demo={account?.demo ?? false} onQueued={load} />
       ) : null}
 
       <section className={card} aria-labelledby="films-heading">
@@ -116,14 +172,26 @@ function Dashboard({ session }: { session: Session }) {
           <p className="mt-3 text-sm text-fog">No films yet. Request your free preview above.</p>
         ) : null}
         <ul className="mt-5 grid gap-5">
-          {films?.map((film) => <FilmRow key={film.id} film={film} />)}
+          {films?.map((film) => (
+            <FilmRow key={film.id} film={film} session={session} demo={account?.demo ?? false} onChange={load} />
+          ))}
         </ul>
       </section>
     </div>
   );
 }
 
-function FilmRow({ film }: { film: Film }) {
+function FilmRow({
+  film,
+  session,
+  demo,
+  onChange,
+}: {
+  film: Film;
+  session: Session;
+  demo: boolean;
+  onChange: () => Promise<void>;
+}) {
   const label =
     film.status === "ready"
       ? "Ready"
@@ -146,7 +214,7 @@ function FilmRow({ film }: { film: Film }) {
     <li className="grid gap-3 border-t border-white/10 pt-5 first:border-t-0 first:pt-0">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <p className="text-sm font-semibold text-white">
-          {film.tier === "preview" ? "Free preview" : film.tier === "photos" ? "Enhanced photos" : "Full film"}
+          {film.tier === "preview" ? "Free preview" : film.tier === "photos" ? "Enhanced photos" : "1080p film"}
           <span className="ml-2 font-normal text-fog">{listingLabel}</span>
         </p>
         <p className={`text-xs font-semibold uppercase tracking-wide ${tone}`}>{label}</p>
@@ -158,8 +226,8 @@ function FilmRow({ film }: { film: Film }) {
           preload="metadata"
           poster={film.thumbnail_url ?? undefined}
           src={film.video_url}
-          controlsList="nodownload"
-          onContextMenu={(e) => e.preventDefault()}
+          controlsList={film.tier === "preview" ? "nodownload" : undefined}
+          onContextMenu={film.tier === "preview" ? (e) => e.preventDefault() : undefined}
           className="aspect-video w-full rounded-2xl bg-black"
         />
       ) : null}
@@ -170,11 +238,91 @@ function FilmRow({ film }: { film: Film }) {
         </p>
       ) : null}
       {film.status === "ready" && film.tier === "preview" ? (
-        <p className="text-sm leading-6 text-mist">
-          This preview is a watermarked 720p cut with no sound. Love it? We&apos;ll be in touch about licensing the clean 1080p film with music.
-        </p>
+        <div className="grid gap-3">
+          <p className="text-sm leading-6 text-mist">
+            This preview is a watermarked 720p cut with no sound. The 1080p film is clean, sharper and yours to post
+            anywhere.
+          </p>
+          {film.upgraded ? (
+            <p className="text-sm font-semibold text-aqua">Your 1080p film is in your films list.</p>
+          ) : (
+            <UpgradeButton film={film} session={session} demo={demo} onDone={onChange} />
+          )}
+        </div>
+      ) : null}
+      {film.status === "ready" && film.tier === "full" && film.video_url ? (
+        <a
+          href={`${film.video_url}?download=tourcut-film-1080p.mp4`}
+          download
+          className="inline-flex min-h-12 w-fit items-center gap-2 rounded-xl bg-coral px-5 text-sm font-bold text-navy-deep transition hover:bg-coral-light"
+        >
+          Download 1080p MP4 <span aria-hidden="true">↓</span>
+        </a>
       ) : null}
     </li>
+  );
+}
+
+function UpgradeButton({
+  film,
+  session,
+  demo,
+  onDone,
+}: {
+  film: Film;
+  session: Session;
+  demo: boolean;
+  onDone: () => Promise<void>;
+}) {
+  const [state, setState] = useState<{ kind: "idle" } | { kind: "busy" } | { kind: "error"; message: string }>({
+    kind: "idle",
+  });
+
+  async function upgrade() {
+    setState({ kind: "busy" });
+    try {
+      const response = await fetch("/api/host/upgrade", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${await accessToken(session)}` },
+        body: JSON.stringify({ preview_id: film.id }),
+      });
+      const body = (await response.json().catch(() => null)) as { checkout_url?: string; error?: string } | null;
+      if (body?.checkout_url) {
+        window.location.assign(body.checkout_url);
+        return;
+      }
+      if (!response.ok) {
+        setState({ kind: "error", message: body?.error ?? "We couldn't start your 1080p film. Try again." });
+        return;
+      }
+      setState({ kind: "idle" });
+      await onDone();
+    } catch {
+      setState({ kind: "error", message: "We couldn't reach TourCut. Check your connection and try again." });
+    }
+  }
+
+  return (
+    <div className="grid gap-2">
+      <button
+        type="button"
+        onClick={() => void upgrade()}
+        disabled={state.kind === "busy"}
+        className="inline-flex min-h-12 w-fit items-center gap-2 rounded-xl bg-coral px-5 text-sm font-bold text-navy-deep transition hover:bg-coral-light disabled:cursor-wait disabled:opacity-70"
+      >
+        {state.kind === "busy"
+          ? "Starting…"
+          : demo
+            ? "Make the 1080p film (demo, no charge)"
+            : `Get the 1080p film · ${DEFAULT_OFFER_PRICE}`}
+        <span aria-hidden="true">→</span>
+      </button>
+      {state.kind === "error" ? (
+        <p role="alert" className="text-sm text-danger">
+          {state.message}
+        </p>
+      ) : null}
+    </div>
   );
 }
 
@@ -236,7 +384,9 @@ function RenderStatus({ film }: { film: Film }) {
       </ol>
       <p className="text-xs leading-5 text-fog">
         {processing
-          ? `Started ${minutesSince(film.render_started_at)} min ago. A preview usually takes 5 to 15 minutes.`
+          ? `Started ${minutesSince(film.render_started_at)} min ago. ${
+              film.tier === "preview" ? "A preview usually takes 5 to 15 minutes." : "A 1080p film usually takes 10 to 30 minutes."
+            }`
           : waited >= 30
             ? "This is taking longer than usual. Your film is safe in the queue, so there's no need to submit it again."
             : "This page updates on its own, so you can leave it open or come back later."}
@@ -245,7 +395,9 @@ function RenderStatus({ film }: { film: Film }) {
   );
 }
 
-type Picked = { file: File; url: string };
+type Picked =
+  | { kind: "file"; file: File; url: string; label: string }
+  | { kind: "imported"; path: string; url: string; label: string };
 
 async function prepareImage(file: File): Promise<Blob> {
   // Downscale big photos in the browser: faster uploads, same quality for a 1080p film.
@@ -272,16 +424,22 @@ async function prepareImage(file: File): Promise<Blob> {
 function PreviewRequest({
   session,
   firstName,
+  demo,
   onQueued,
 }: {
   session: Session;
   firstName: string;
+  demo: boolean;
   onQueued: () => Promise<void>;
 }) {
   const [listing, setListing] = useState("");
   const [photos, setPhotos] = useState<Picked[]>([]);
+  const [rights, setRights] = useState(false);
   const [state, setState] = useState<
-    { kind: "idle" } | { kind: "sending"; step: string } | { kind: "error"; message: string }
+    | { kind: "idle" }
+    | { kind: "sending"; step: string }
+    | { kind: "error"; message: string }
+    | { kind: "done"; message: string }
   >({ kind: "idle" });
   const inputRef = useRef<HTMLInputElement>(null);
 
@@ -295,7 +453,11 @@ function PreviewRequest({
     }
   }, []);
 
-  useEffect(() => () => photos.forEach((p) => URL.revokeObjectURL(p.url)), [photos]);
+  const blobUrls = useRef(new Set<string>());
+  useEffect(() => {
+    const urls = blobUrls.current;
+    return () => urls.forEach((u) => URL.revokeObjectURL(u));
+  }, []);
 
   function addFiles(list: FileList | null) {
     if (!list) return;
@@ -304,7 +466,9 @@ function PreviewRequest({
       if (next.length >= HOST_MAX_PHOTOS) break;
       if (file.type !== "image/jpeg" && file.type !== "image/png") continue;
       if (file.size > MAX_PHOTO_BYTES * 3) continue; // will be downscaled below 10 MB
-      next.push({ file, url: URL.createObjectURL(file) });
+      const url = URL.createObjectURL(file);
+      blobUrls.current.add(url);
+      next.push({ kind: "file", file, url, label: "" });
     }
     setPhotos(next);
     if (state.kind === "error") setState({ kind: "idle" });
@@ -313,6 +477,43 @@ function PreviewRequest({
 
   function removePhoto(index: number) {
     setPhotos((current) => current.filter((_, i) => i !== index));
+  }
+
+  async function importListing() {
+    if (!/airbnb\./i.test(listing)) {
+      setState({ kind: "error", message: "Paste your Airbnb listing link first." });
+      return;
+    }
+    if (!rights) {
+      setState({ kind: "error", message: "Tick the box to confirm this is your listing and you can use its photos." });
+      return;
+    }
+    setState({ kind: "sending", step: "Grabbing the photos from your listing…" });
+    try {
+      const response = await fetch("/api/host/import-listing", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${await accessToken(session)}` },
+        body: JSON.stringify({ listing_url: listing, confirm_rights: true }),
+      });
+      const body = (await response.json().catch(() => null)) as {
+        photos?: { path: string; label: string; preview_url: string | null }[];
+        error?: string;
+      } | null;
+      if (!response.ok || !body?.photos?.length) {
+        setState({ kind: "error", message: body?.error ?? "We couldn't read that listing. Add your photos instead." });
+        return;
+      }
+      const imported: Picked[] = body.photos.map((p) => ({
+        kind: "imported",
+        path: p.path,
+        url: p.preview_url ?? "",
+        label: p.label,
+      }));
+      setPhotos((current) => [...imported, ...current.filter((p) => p.kind === "file")].slice(0, HOST_MAX_PHOTOS));
+      setState({ kind: "idle" });
+    } catch {
+      setState({ kind: "error", message: "We couldn't reach TourCut. Check your connection and try again." });
+    }
   }
 
   async function submit(event: React.FormEvent<HTMLFormElement>) {
@@ -330,8 +531,15 @@ function PreviewRequest({
     const batch = crypto.randomUUID();
     const paths: string[] = [];
     try {
+      let uploadNo = 0;
+      const toUpload = photos.filter((p) => p.kind === "file").length;
       for (const [i, picked] of photos.entries()) {
-        setState({ kind: "sending", step: `Uploading photo ${i + 1} of ${photos.length}…` });
+        if (picked.kind === "imported") {
+          paths.push(picked.path);
+          continue;
+        }
+        uploadNo += 1;
+        setState({ kind: "sending", step: `Uploading photo ${uploadNo} of ${toUpload}…` });
         const blob = await prepareImage(picked.file);
         if (blob.size > MAX_PHOTO_BYTES) {
           setState({ kind: "error", message: `Photo ${i + 1} is too large. Use photos under 10 MB.` });
@@ -350,14 +558,15 @@ function PreviewRequest({
       }
 
       setState({ kind: "sending", step: "Queuing your preview…" });
-      const { data } = await supabase.auth.getSession();
       const response = await fetch("/api/host/preview", {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${data.session?.access_token ?? session.access_token}`,
-        },
-        body: JSON.stringify({ listing_url: listing, photo_paths: paths, name: firstName || null }),
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${await accessToken(session)}` },
+        body: JSON.stringify({
+          listing_url: listing,
+          photo_paths: paths,
+          photo_labels: photos.map((p) => p.label),
+          name: firstName || null,
+        }),
       });
       const body = (await response.json().catch(() => null)) as { error?: string } | null;
       if (!response.ok) {
@@ -369,7 +578,10 @@ function PreviewRequest({
       } catch {
         /* ignore */
       }
-      setState({ kind: "idle" });
+      setPhotos([]);
+      setListing("");
+      setRights(false);
+      setState(demo ? { kind: "done", message: "Preview queued. You can queue another below." } : { kind: "idle" });
       await onQueued();
     } catch {
       setState({ kind: "error", message: "We couldn't reach TourCut. Check your connection and try again." });
@@ -381,10 +593,13 @@ function PreviewRequest({
 
   return (
     <section className={card} aria-labelledby="request-heading">
-      <h2 id="request-heading" className="text-xl font-bold text-white">Get your free preview film</h2>
+      <h2 id="request-heading" className="text-xl font-bold text-white">
+        {demo ? "Make a demo preview" : "Get your free preview film"}
+      </h2>
       <p className="mt-2 text-sm leading-6 text-mist">
-        Add your listing link and {HOST_MIN_PHOTOS} to {HOST_MAX_PHOTOS} photos. We pick the best shots and cut a short
-        watermarked preview. One free preview per account.
+        Paste your listing link and grab its photos, or add {HOST_MIN_PHOTOS} to {HOST_MAX_PHOTOS} of your own. We open on
+        the exterior, move through the living spaces and cozy details, and close on a golden-hour hero shot.{" "}
+        {demo ? "Demo accounts can make as many previews as needed." : "One free preview per account."}
       </p>
       <form onSubmit={submit} noValidate className="mt-6 grid gap-4">
         <label className="grid gap-1.5">
@@ -399,6 +614,26 @@ function PreviewRequest({
           />
         </label>
 
+        <div className="grid gap-3 rounded-2xl border border-white/10 bg-white/[0.03] p-4">
+          <label className="flex items-start gap-3 text-sm leading-6 text-mist">
+            <input
+              type="checkbox"
+              checked={rights}
+              onChange={(e) => setRights(e.target.checked)}
+              className="mt-1 h-4 w-4 accent-coral"
+            />
+            <span>This is my listing, and I have the right to use its photos in a promotional film.</span>
+          </label>
+          <button
+            type="button"
+            onClick={() => void importListing()}
+            disabled={sending}
+            className="inline-flex min-h-11 w-fit items-center gap-2 rounded-xl border border-coral/60 px-4 text-sm font-semibold text-white transition hover:bg-coral hover:text-navy-deep disabled:cursor-wait disabled:opacity-70"
+          >
+            Grab photos from my listing
+          </button>
+        </div>
+
         <div className="grid gap-2">
           <span className="text-xs font-semibold text-mist">
             Photos ({photos.length}/{HOST_MAX_PHOTOS}) · JPG or PNG
@@ -406,9 +641,18 @@ function PreviewRequest({
           {photos.length > 0 ? (
             <ul className="grid grid-cols-3 gap-2 sm:grid-cols-4">
               {photos.map((p, i) => (
-                <li key={p.url} className="relative">
-                  {/* eslint-disable-next-line @next/next/no-img-element -- local blob preview */}
-                  <img src={p.url} alt={`Photo ${i + 1}`} className="aspect-[4/3] w-full rounded-xl object-cover" />
+                <li key={p.kind === "file" ? p.url : p.path} className="relative">
+                  {/* eslint-disable-next-line @next/next/no-img-element -- local or signed preview */}
+                  <img
+                    src={p.url}
+                    alt={p.label || `Photo ${i + 1}`}
+                    className="aspect-[4/3] w-full rounded-xl bg-white/5 object-cover"
+                  />
+                  {p.label ? (
+                    <span className="absolute inset-x-1.5 bottom-1.5 truncate rounded-md bg-navy-deep/80 px-1.5 py-0.5 text-[11px] text-white">
+                      {p.label}
+                    </span>
+                  ) : null}
                   <button
                     type="button"
                     onClick={() => removePhoto(i)}
@@ -424,8 +668,8 @@ function PreviewRequest({
           ) : null}
           {photos.length < HOST_MAX_PHOTOS ? (
             <label className="flex min-h-24 cursor-pointer flex-col items-center justify-center gap-1 rounded-2xl border border-dashed border-white/20 bg-white/[0.03] px-4 py-5 text-center text-sm text-mist transition hover:border-coral">
-              <span className="font-semibold text-white">Add photos</span>
-              <span className="text-xs text-fog">Exterior, main living space, kitchen, bedrooms, view</span>
+              <span className="font-semibold text-white">Add your own photos</span>
+              <span className="text-xs text-fog">Put an exterior photo first, then living spaces, bedrooms and the view</span>
               <input
                 ref={inputRef}
                 type="file"
@@ -447,13 +691,16 @@ function PreviewRequest({
         {state.kind === "sending" ? (
           <p role="status" className="text-sm text-mist">{state.step}</p>
         ) : null}
+        {state.kind === "done" ? (
+          <p role="status" className="text-sm text-aqua">{state.message}</p>
+        ) : null}
 
         <button
           type="submit"
           disabled={sending}
           className="inline-flex min-h-13 items-center justify-center gap-2 rounded-xl bg-coral px-6 text-base font-bold text-navy-deep transition hover:bg-coral-light disabled:cursor-wait disabled:opacity-70"
         >
-          {sending ? "Working…" : "Cut my free preview"} <span aria-hidden="true">→</span>
+          {sending ? "Working…" : demo ? "Cut a demo preview" : "Cut my free preview"} <span aria-hidden="true">→</span>
         </button>
       </form>
     </section>
