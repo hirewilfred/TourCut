@@ -9,14 +9,18 @@
 //   4. Assemble the film with ffmpeg (film.mjs) and upload it to Supabase storage.
 //   5. Mark the job ready, or failed with the reason.
 //
+// Add-ons for a ready 1080p film (tier "vertical" / "music", parent_job_id = the film) reuse
+// the film's saved clips, so they cost no new video credits (music: one Suno track).
+//
 // Local test without any keys:  node worker/render.mjs --local <photos-dir> <out-dir> [preview]
 import { createClient } from "@supabase/supabase-js";
 import { experimental_generateVideo as generateVideo, generateText } from "ai";
 import { copyFile, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { pathToFileURL } from "node:url";
 import { ENHANCE_MODEL, aiEnhance, ffmpegEnhance, zipFiles } from "./enhance.mjs";
-import { assembleFilm, photoMotionClip } from "./film.mjs";
+import { addMusic, assembleFilm, photoMotionClip } from "./film.mjs";
 import { cinematicPlan } from "./cinematic.mjs";
 import { PLANNER_SYSTEM, SHOT_GUARDRAILS, plannerUserText } from "./prompts.mjs";
 
@@ -188,6 +192,44 @@ async function aiClip(imageUrl, prompt, tier, out) {
   await writeFile(out, video.uint8Array);
 }
 
+// Music add-on: one instrumental from Suno via kie.ai (~12 credits, about a minute).
+const MUSIC_STYLE =
+  process.env.MUSIC_STYLE ||
+  "warm upscale cinematic acoustic, soft piano and guitar, travel commercial, relaxed, 90 bpm, instrumental";
+const SITE_URL = process.env.SITE_URL || "https://tourcut-hazel.vercel.app";
+
+async function sunoTrack(out) {
+  if (!KIE_API_KEY) throw new Error("Music needs KIE_API_KEY.");
+  const { taskId } = await kieRequest("/api/v1/generate", {
+    method: "POST",
+    body: JSON.stringify({
+      customMode: true,
+      instrumental: true,
+      model: process.env.MUSIC_MODEL || "V4_5",
+      title: "TourCut film score",
+      style: MUSIC_STYLE,
+      prompt: "",
+      callBackUrl: `${SITE_URL}/api/noop`, // required by kie.ai; we poll instead
+    }),
+  });
+  const deadline = Date.now() + 8 * 60 * 1000;
+  while (Date.now() < deadline) {
+    await sleep(10_000);
+    const task = await kieRequest(`/api/v1/generate/record-info?taskId=${encodeURIComponent(taskId)}`);
+    const status = String(task?.status || "");
+    if (/FAIL|ERROR/.test(status)) throw new Error(`music generation failed: ${task.errorMessage || status}`);
+    if (status === "SUCCESS" || status === "FIRST_SUCCESS") {
+      const track = (task.response?.sunoData || []).find((t) => t.audioUrl);
+      if (!track) continue; // FIRST_SUCCESS can arrive before the file is ready
+      const audio = await fetch(track.audioUrl, { signal: AbortSignal.timeout(120_000) });
+      if (!audio.ok) throw new Error(`music download failed: ${audio.status}`);
+      await writeFile(out, Buffer.from(await audio.arrayBuffer()));
+      return out;
+    }
+  }
+  throw new Error("music generation timed out after 8 minutes");
+}
+
 async function makeClips({ shots, photoFiles, photoUrls, tier, dir, useAi, onClipDone = () => {}, beforeClip = async () => {} }) {
   let done = 0;
   return mapLimit(shots, CLIP_CONCURRENCY, async (shot, i) => {
@@ -226,6 +268,7 @@ async function claimNextJob(db) {
   const { count, error: countError } = await db
     .from("listing_video_jobs")
     .select("id", { count: "exact", head: true })
+    .in("tier", ["preview", "full", "photos"]) // add-ons reuse saved clips; they don't count
     .gte("render_started_at", since);
   if (countError) throw new Error(`daily cap check failed: ${countError.message}`);
   if ((count ?? 0) >= MAX_FILMS_PER_DAY) {
@@ -336,9 +379,130 @@ async function processPhotosJob(db, job, photoFiles, dir) {
   log(`job ${job.id}: ${urls.length} photos enhanced`);
 }
 
+// ── Add-ons (vertical cut, music) ────────────────────────────────────────────
+
+const ADDON_FILE = /^films\/[0-9a-f-]{36}\/[\w./-]+\.(mp4|mp3)$/;
+
+async function downloadTo(db, bucket, key, file) {
+  const { data, error } = await db.storage.from(bucket).download(key);
+  if (error) throw new Error(`download of ${path.basename(key)} failed: ${error.message}`);
+  await writeFile(file, Buffer.from(await data.arrayBuffer()));
+  return file;
+}
+
+/** Storage key of a public listing-videos URL (strips any query string). */
+function videoKey(url) {
+  const marker = `/object/public/${VIDEO_BUCKET}/`;
+  const at = (url || "").indexOf(marker);
+  return at < 0 ? null : decodeURIComponent(url.slice(at + marker.length).split("?")[0]);
+}
+
+async function uploadTo(db, key, file, contentType) {
+  const store = db.storage.from(VIDEO_BUCKET);
+  const up = await store.upload(key, await readFile(file), { contentType, upsert: true });
+  if (up.error) throw new Error(`upload of ${path.basename(key)} failed: ${up.error.message}`);
+  return store.getPublicUrl(key).data.publicUrl;
+}
+
+/** Swaps a ready film's audio for the music track; returns the new public URL. */
+async function remuxWithMusic(db, film, musicFile, dir, name) {
+  const key = videoKey(film.video_url);
+  if (!key) throw new Error(`film ${film.id} has no stored video`);
+  const src = await downloadTo(db, VIDEO_BUCKET, key, path.join(dir, `${name}-src.mp4`));
+  const out = await addMusic(src, musicFile, path.join(dir, `${name}-music.mp4`));
+  const url = await uploadTo(db, `films/${film.id}/${film.tier}-${Date.now()}-music.mp4`, out, "video/mp4");
+  const { error } = await db
+    .from("listing_video_jobs")
+    .update({ video_url: url, updated_at: new Date().toISOString() })
+    .eq("id", film.id)
+    .eq("status", "ready");
+  if (error) throw new Error(`could not update film ${film.id}: ${error.message}`);
+  return url;
+}
+
+async function processAddon(db, job, dir) {
+  const { data: parent, error } = await db.from("listing_video_jobs").select("*").eq("id", job.parent_job_id).maybeSingle();
+  if (error || !parent) throw new Error("The 1080p film for this add-on was not found.");
+  if (parent.tier !== "full" || parent.status !== "ready") throw new Error("The 1080p film is not ready.");
+
+  if (job.tier === "vertical") {
+    const clipKeys = (parent.clip_paths || []).filter((k) => ADDON_FILE.test(k));
+    if (clipKeys.length === 0) throw new Error("This film has no saved clips to reframe; re-render the 1080p film first.");
+    await setProgress(db, job.id, "Getting your clips", 10);
+    const clips = [];
+    for (const [i, key] of clipKeys.entries()) {
+      clips.push(await downloadTo(db, VIDEO_BUCKET, key, path.join(dir, `clip-${String(i).padStart(2, "0")}.mp4`)));
+    }
+    const heroKey = [parent.hero_photo_path, ...(parent.photo_paths || [])].find((p) => p && PHOTO_PATH.test(p));
+    if (!heroKey) throw new Error("No photo for the closing card.");
+    const hero = await downloadTo(db, PHOTO_BUCKET, heroKey, path.join(dir, `hero${path.extname(heroKey)}`));
+    const music = parent.music_path && ADDON_FILE.test(parent.music_path)
+      ? await downloadTo(db, VIDEO_BUCKET, parent.music_path, path.join(dir, "music.mp3"))
+      : null;
+
+    await stopIfCancelled(db, job.id);
+    await setProgress(db, job.id, "Reframing for TikTok and Reels", 30);
+    const { film, thumbnail, duration } = await assembleFilm({
+      clips, heroPhoto: hero, closingText: parent.closing_text, preview: false, dir, vertical: true, music,
+    });
+
+    await stopIfCancelled(db, job.id);
+    await setProgress(db, job.id, "Uploading your vertical cut", 92);
+    const stamp = Date.now();
+    const videoUrl = await uploadTo(db, `films/${job.id}/vertical-${stamp}.mp4`, film, "video/mp4");
+    const thumbUrl = await uploadTo(db, `films/${job.id}/vertical-${stamp}.jpg`, thumbnail, "image/jpeg");
+    await finishJob(db, job.id, {
+      status: "ready", render_stage: "Ready", render_progress: 100,
+      video_url: videoUrl, thumbnail_url: thumbUrl,
+      duration_seconds: Math.round(duration * 10) / 10,
+      completed_at: new Date().toISOString(), error_message: null,
+      shot_plan: { addon: "vertical", size: "1080x1920", clips: clipKeys.length, music: Boolean(music) },
+    });
+    log(`job ${job.id}: vertical cut ready (${duration.toFixed(1)} s)`);
+    return;
+  }
+
+  // Music: one track per film, added to the 1080p film and its vertical cut (no re-render).
+  await setProgress(db, job.id, "Composing your music", 15);
+  const track = await sunoTrack(path.join(dir, "music.mp3"));
+  await stopIfCancelled(db, job.id);
+  await setProgress(db, job.id, "Adding music to your film", 70);
+  const musicKey = `films/${parent.id}/music-${Date.now()}.mp3`;
+  await uploadTo(db, musicKey, track, "audio/mpeg");
+  const filmUrl = await remuxWithMusic(db, parent, track, dir, "full");
+  const { error: musicError } = await db
+    .from("listing_video_jobs")
+    .update({ music_path: musicKey, updated_at: new Date().toISOString() })
+    .eq("id", parent.id);
+  if (musicError) throw new Error(`could not save the music track: ${musicError.message}`);
+
+  const { data: verticals } = await db
+    .from("listing_video_jobs")
+    .select("*")
+    .eq("parent_job_id", parent.id)
+    .eq("tier", "vertical")
+    .eq("status", "ready");
+  for (const v of verticals || []) {
+    await setProgress(db, job.id, "Adding music to your vertical cut", 85);
+    await remuxWithMusic(db, v, track, dir, `vertical-${v.id}`);
+  }
+
+  await finishJob(db, job.id, {
+    status: "ready", render_stage: "Ready", render_progress: 100,
+    video_url: filmUrl, thumbnail_url: parent.thumbnail_url, duration_seconds: parent.duration_seconds,
+    completed_at: new Date().toISOString(), error_message: null,
+    shot_plan: { addon: "music", style: MUSIC_STYLE, track: musicKey, verticals: (verticals || []).length },
+  });
+  log(`job ${job.id}: music added to film ${parent.id} and ${(verticals || []).length} vertical cut(s)`);
+}
+
 async function processJob(db, job) {
   const dir = await mkdtemp(path.join(os.tmpdir(), `tourcut-${job.id}-`));
   try {
+    if (job.tier === "vertical" || job.tier === "music") {
+      await processAddon(db, job, dir);
+      return;
+    }
     const paths = (job.photo_paths || []).filter((p) => PHOTO_PATH.test(p));
     const minimum = job.tier === "photos" ? 1 : 3;
     if (paths.length < minimum) throw new Error(`Needs at least ${minimum} uploaded photos; found ${paths.length}.`);
@@ -389,7 +553,8 @@ async function processJob(db, job) {
 
     await stopIfCancelled(db, job.id);
     await setProgress(db, job.id, "Editing your film", 82);
-    const hero = photoFiles[shots[shots.length - 1].photo];
+    const heroIndex = shots[shots.length - 1].photo;
+    const hero = photoFiles[heroIndex];
     const { film, thumbnail, duration } = await assembleFilm({
       clips: clips.map((c) => c.file),
       heroPhoto: hero,
@@ -409,10 +574,26 @@ async function processJob(db, job) {
     const up2 = await store.upload(thumbPath, await readFile(thumbnail), { contentType: "image/jpeg", upsert: true });
     if (up2.error) throw new Error(`thumbnail upload failed: ${up2.error.message}`);
 
+    // 1080p films keep their clips so the vertical cut can be made without new AI credits.
+    const clipPaths = [];
+    if (job.tier === "full") {
+      for (const [i, c] of clips.entries()) {
+        const key = `films/${job.id}/clips/${String(i).padStart(2, "0")}.mp4`;
+        const up = await store.upload(key, await readFile(c.file), { contentType: "video/mp4", upsert: true });
+        if (up.error) {
+          log(`job ${job.id}: clip ${i + 1} save failed (${up.error.message}); vertical cut unavailable`);
+          clipPaths.length = 0;
+          break;
+        }
+        clipPaths.push(key);
+      }
+    }
+
     await finishJob(db, job.id, {
       status: "ready",
       render_stage: "Ready",
       render_progress: 100,
+      ...(job.tier === "full" ? { clip_paths: clipPaths, hero_photo_path: paths[heroIndex] } : {}),
       video_url: store.getPublicUrl(filmPath).data.publicUrl,
       thumbnail_url: store.getPublicUrl(thumbPath).data.publicUrl,
       duration_seconds: Math.round(duration * 10) / 10,
@@ -483,7 +664,12 @@ async function main() {
   log("done");
 }
 
-main().catch((error) => {
-  console.error(error);
-  process.exit(1);
-});
+export { processJob, processAddon };
+
+// Run only as a script (tests import processJob without starting the queue).
+if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
+  main().catch((error) => {
+    console.error(error);
+    process.exit(1);
+  });
+}

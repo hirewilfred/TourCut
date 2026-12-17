@@ -2,15 +2,17 @@
 
 import type { Session } from "@supabase/supabase-js";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { AccountSettings, preferredSource } from "@/components/host/account-settings";
 import { HostAuthForm } from "@/components/host/host-auth-form";
 import { DEFAULT_OFFER_PRICE, HOST_MAX_PHOTOS, HOST_MIN_PHOTOS, MAX_PHOTO_BYTES, PHOTO_BUCKET } from "@/lib/constants";
+import { LISTING_SOURCES, type ListingSource, SOURCE_INFO, listingUrlFor } from "@/lib/listing-source";
 import { PENDING_LISTING_KEY, browserSupabase } from "@/lib/supabase-browser";
 
 type Film = {
   id: string;
   listing_url: string;
   status: "queued" | "processing" | "ready" | "failed" | "cancelled";
-  tier: "preview" | "full" | "photos";
+  tier: "preview" | "full" | "photos" | "vertical" | "music";
   video_url: string | null;
   thumbnail_url: string | null;
   duration_seconds: number | null;
@@ -23,7 +25,13 @@ type Film = {
   queue_position: number | null;
   parent_job_id: string | null;
   upgraded: boolean;
+  has_music?: boolean;
+  vertical_status?: Film["status"] | null;
+  music_status?: Film["status"] | null;
 };
+
+type Addon = "vertical" | "music";
+const ADDON_PRICES: Record<Addon, string> = { vertical: "$79 CAD", music: "$29 CAD" };
 
 type Account = { demo: boolean; can_request_preview: boolean };
 
@@ -70,6 +78,7 @@ function Dashboard({ session }: { session: Session }) {
   const [account, setAccount] = useState<Account | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [showSettings, setShowSettings] = useState(false);
   const firstName =
     typeof session.user.user_metadata?.first_name === "string" ? session.user.user_metadata.first_name : "";
 
@@ -145,6 +154,16 @@ function Dashboard({ session }: { session: Session }) {
             ) : null}
           </p>
         </div>
+        <div className="flex gap-2">
+        <button
+          type="button"
+          onClick={() => setShowSettings((v) => !v)}
+          aria-expanded={showSettings}
+          aria-controls="account-settings"
+          className="rounded-xl border border-white/15 px-4 py-2 text-sm font-semibold text-mist transition hover:border-coral hover:text-white"
+        >
+          {showSettings ? "Close settings" : "Account settings"}
+        </button>
         <button
           type="button"
           onClick={() => void browserSupabase().auth.signOut()}
@@ -152,7 +171,15 @@ function Dashboard({ session }: { session: Session }) {
         >
           Log out
         </button>
+        </div>
       </div>
+
+      {showSettings ? (
+        <section id="account-settings" className={card} aria-labelledby="settings-heading">
+          <h2 id="settings-heading" className="mb-6 text-xl font-bold text-white">Account settings</h2>
+          <AccountSettings session={session} />
+        </section>
+      ) : null}
 
       {notice ? (
         <p role="status" className="rounded-xl border border-aqua/40 bg-aqua/10 px-4 py-3 text-sm text-white">
@@ -161,7 +188,13 @@ function Dashboard({ session }: { session: Session }) {
       ) : null}
 
       {films !== null && canRequest ? (
-        <PreviewRequest session={session} firstName={firstName} demo={account?.demo ?? false} onQueued={load} />
+        <PreviewRequest
+          key={preferredSource(session)}
+          session={session}
+          firstName={firstName}
+          demo={account?.demo ?? false}
+          onQueued={load}
+        />
       ) : null}
 
       <section className={card} aria-labelledby="films-heading">
@@ -172,9 +205,18 @@ function Dashboard({ session }: { session: Session }) {
           <p className="mt-3 text-sm text-fog">No films yet. Request your free preview above.</p>
         ) : null}
         <ul className="mt-5 grid gap-5">
-          {films?.map((film) => (
-            <FilmRow key={film.id} film={film} session={session} demo={account?.demo ?? false} onChange={load} />
-          ))}
+          {films
+            ?.filter((film) => film.tier !== "vertical" && film.tier !== "music")
+            .map((film) => (
+              <FilmRow
+                key={film.id}
+                film={film}
+                addons={films.filter((f) => f.parent_job_id === film.id && (f.tier === "vertical" || f.tier === "music"))}
+                session={session}
+                demo={account?.demo ?? false}
+                onChange={load}
+              />
+            ))}
         </ul>
       </section>
     </div>
@@ -183,15 +225,19 @@ function Dashboard({ session }: { session: Session }) {
 
 function FilmRow({
   film,
+  addons,
   session,
   demo,
   onChange,
 }: {
   film: Film;
+  addons: Film[];
   session: Session;
   demo: boolean;
   onChange: () => Promise<void>;
 }) {
+  const vertical = addons.find((a) => a.tier === "vertical" && a.status !== "cancelled") ?? null;
+  const music = addons.find((a) => a.tier === "music" && a.status !== "cancelled") ?? null;
   const label =
     film.status === "ready"
       ? "Ready"
@@ -215,21 +261,15 @@ function FilmRow({
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <p className="text-sm font-semibold text-white">
           {film.tier === "preview" ? "Free preview" : film.tier === "photos" ? "Enhanced photos" : "1080p film"}
+          {film.tier === "full" && film.has_music ? (
+            <span className="ml-2 rounded-full bg-aqua/15 px-2 py-0.5 text-xs font-semibold text-aqua">♪ With music</span>
+          ) : null}
           <span className="ml-2 font-normal text-fog">{listingLabel}</span>
         </p>
         <p className={`text-xs font-semibold uppercase tracking-wide ${tone}`}>{label}</p>
       </div>
       {film.status === "ready" && film.video_url ? (
-        <video
-          controls
-          playsInline
-          preload="metadata"
-          poster={film.thumbnail_url ?? undefined}
-          src={film.video_url}
-          controlsList={film.tier === "preview" ? "nodownload" : undefined}
-          onContextMenu={film.tier === "preview" ? (e) => e.preventDefault() : undefined}
-          className="aspect-video w-full rounded-2xl bg-black"
-        />
+        <FilmPlayer film={film} vertical={vertical?.status === "ready" ? vertical : null} />
       ) : null}
       {film.status === "queued" || film.status === "processing" ? (
         <>
@@ -238,9 +278,14 @@ function FilmRow({
         </>
       ) : null}
       {film.status === "failed" ? (
-        <p className="text-sm leading-6 text-mist">
-          Something went wrong cutting this film. Our team sees it in the studio and will rerun it for you.
-        </p>
+        <div className="grid gap-3">
+          <p className="text-sm leading-6 text-mist">
+            Something went wrong cutting this film. Our team sees it in the studio and will rerun it for you.
+          </p>
+          {demo && film.tier === "full" && film.parent_job_id ? (
+            <RetryFullFilm previewId={film.parent_job_id} session={session} onDone={onChange} />
+          ) : null}
+        </div>
       ) : null}
       {film.status === "ready" && film.tier === "preview" ? (
         <div className="grid gap-3">
@@ -256,15 +301,258 @@ function FilmRow({
         </div>
       ) : null}
       {film.status === "ready" && film.tier === "full" && film.video_url ? (
-        <a
-          href={`${film.video_url}?download=tourcut-film-1080p.mp4`}
-          download
-          className="inline-flex min-h-12 w-fit items-center gap-2 rounded-xl bg-coral px-5 text-sm font-bold text-navy-deep transition hover:bg-coral-light"
-        >
-          Download 1080p MP4 <span aria-hidden="true">↓</span>
-        </a>
+        <>
+          <div className="flex flex-wrap gap-3">
+            <a
+              href={`${film.video_url}?download=tourcut-film-1080p.mp4`}
+              download
+              className="inline-flex min-h-12 w-fit items-center gap-2 rounded-xl bg-coral px-5 text-sm font-bold text-navy-deep transition hover:bg-coral-light"
+            >
+              Download 1080p MP4 <span aria-hidden="true">↓</span>
+            </a>
+            {vertical?.status === "ready" && vertical.video_url ? (
+              <a
+                href={`${vertical.video_url}?download=tourcut-vertical-1080x1920.mp4`}
+                download
+                className="inline-flex min-h-12 w-fit items-center gap-2 rounded-xl border border-white/20 px-5 text-sm font-bold text-white transition hover:border-coral"
+              >
+                Download vertical MP4 <span aria-hidden="true">↓</span>
+              </a>
+            ) : null}
+          </div>
+          <AddonPanel film={film} vertical={vertical} music={music} session={session} demo={demo} onChange={onChange} />
+        </>
       ) : null}
     </li>
+  );
+}
+
+/** Landscape film, or the TikTok / Reels view: the real 9:16 cut when made, else a centre-crop preview. */
+function FilmPlayer({ film, vertical }: { film: Film; vertical: Film | null }) {
+  const [view, setView] = useState<"wide" | "tall">("wide");
+  const preview = film.tier === "preview";
+  const tallSrc = vertical?.video_url ?? film.video_url ?? undefined;
+  const simulated = !vertical?.video_url;
+  const tab = (key: "wide" | "tall", text: string) => (
+    <button
+      type="button"
+      role="tab"
+      aria-selected={view === key}
+      onClick={() => setView(key)}
+      className={`rounded-lg px-3 py-1.5 text-xs font-bold transition ${
+        view === key ? "bg-white text-navy-deep" : "text-mist hover:text-white"
+      }`}
+    >
+      {text}
+    </button>
+  );
+  const guard = preview
+    ? { controlsList: "nodownload", onContextMenu: (e: React.MouseEvent) => e.preventDefault() }
+    : {};
+
+  return (
+    <div className="grid gap-3">
+      <div role="tablist" aria-label="Film view" className="flex w-fit gap-1 rounded-xl border border-white/10 bg-white/[0.06] p-1">
+        {tab("wide", "Landscape 16:9")}
+        {tab("tall", "TikTok / Reels 9:16")}
+      </div>
+      {view === "wide" ? (
+        <video
+          key="wide"
+          controls
+          playsInline
+          preload="metadata"
+          poster={film.thumbnail_url ?? undefined}
+          src={film.video_url ?? undefined}
+          className="aspect-video w-full rounded-2xl bg-black"
+          {...guard}
+        />
+      ) : (
+        <div className="grid justify-items-center gap-3 rounded-2xl bg-gradient-to-b from-white/[0.06] to-transparent p-4 sm:p-6">
+          <div className="relative w-full max-w-[300px] rounded-[2.5rem] border-[6px] border-[#1b2233] bg-black p-1 shadow-2xl shadow-black/50">
+            <div className="absolute left-1/2 top-2 z-10 h-5 w-24 -translate-x-1/2 rounded-full bg-[#1b2233]" aria-hidden="true" />
+            <video
+              key={`tall-${tallSrc}`}
+              controls
+              playsInline
+              preload="metadata"
+              poster={(simulated ? film.thumbnail_url : vertical?.thumbnail_url) ?? undefined}
+              src={tallSrc}
+              className="aspect-[9/16] w-full rounded-[2rem] bg-black object-cover"
+              {...guard}
+            />
+          </div>
+          <p className="max-w-sm text-center text-xs leading-5 text-fog">
+            {simulated
+              ? "A quick centre-crop preview of how your film sits on TikTok and Reels. The vertical cut add-on reframes every shot with a slow pan, so nothing important falls off the edge."
+              : "Your 1080x1920 vertical cut, ready for TikTok, Instagram Reels and YouTube Shorts."}
+          </p>
+        </div>
+      )}
+    </div>
+  );
+}
+
+const ADDON_COPY: Record<Addon, { title: string; blurb: string }> = {
+  vertical: {
+    title: "Vertical cut for TikTok and Reels",
+    blurb: "Every shot reframed to 1080x1920 with a slow pan, plus a vertical closing card.",
+  },
+  music: {
+    title: "Original music",
+    blurb: "A warm, upscale instrumental score added to your 1080p film and its vertical cut.",
+  },
+};
+
+function AddonPanel({
+  film,
+  vertical,
+  music,
+  session,
+  demo,
+  onChange,
+}: {
+  film: Film;
+  vertical: Film | null;
+  music: Film | null;
+  session: Session;
+  demo: boolean;
+  onChange: () => Promise<void>;
+}) {
+  return (
+    <div className="grid gap-3 rounded-2xl border border-white/10 bg-white/[0.03] p-4 sm:p-5">
+      <p className="text-xs font-bold uppercase tracking-[0.14em] text-coral">Add-ons</p>
+      <div className="grid gap-3 md:grid-cols-2">
+        {(["vertical", "music"] as const).map((addon) => {
+          const job = addon === "vertical" ? vertical : music;
+          return (
+            <div key={addon} className="grid content-start gap-2 rounded-xl border border-white/10 bg-navy-deep/40 p-4">
+              <p className="font-semibold text-white">{ADDON_COPY[addon].title}</p>
+              <p className="text-sm leading-6 text-mist">{ADDON_COPY[addon].blurb}</p>
+              {!job || job.status === "failed" ? (
+                <>
+                  {job?.status === "failed" ? (
+                    <p className="text-sm text-danger">The last attempt didn&apos;t finish. You can run it again at no charge.</p>
+                  ) : null}
+                  <AddonButton film={film} addon={addon} session={session} demo={demo} retry={Boolean(job)} onDone={onChange} />
+                </>
+              ) : job.status === "ready" ? (
+                <p className="text-sm font-semibold text-aqua">
+                  ✓ {addon === "vertical" ? "Ready. Switch to TikTok / Reels above." : "Added to your films."}
+                </p>
+              ) : (
+                <>
+                  <RenderStatus film={job} />
+                  {demo ? <CancelButton film={job} demo={demo} onDone={onChange} /> : null}
+                </>
+              )}
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+function AddonButton({
+  film,
+  addon,
+  session,
+  demo,
+  retry,
+  onDone,
+}: {
+  film: Film;
+  addon: Addon;
+  session: Session;
+  demo: boolean;
+  retry: boolean;
+  onDone: () => Promise<void>;
+}) {
+  const [state, setState] = useState<{ kind: "idle" } | { kind: "busy" } | { kind: "error"; message: string }>({
+    kind: "idle",
+  });
+
+  async function start() {
+    setState({ kind: "busy" });
+    try {
+      const response = await fetch("/api/host/addon", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${await accessToken(session)}` },
+        body: JSON.stringify({ film_id: film.id, addon }),
+      });
+      const body = (await response.json().catch(() => null)) as { checkout_url?: string; error?: string } | null;
+      if (body?.checkout_url) {
+        window.location.assign(body.checkout_url);
+        return;
+      }
+      if (!response.ok) {
+        setState({ kind: "error", message: body?.error ?? "We couldn't start that add-on. Try again." });
+        return;
+      }
+      setState({ kind: "idle" });
+      await onDone();
+    } catch {
+      setState({ kind: "error", message: "We couldn't reach TourCut. Check your connection and try again." });
+    }
+  }
+
+  const label = retry
+    ? "Try again"
+    : demo
+      ? `Add ${addon === "vertical" ? "vertical cut" : "music"} (demo, no charge)`
+      : `Add ${addon === "vertical" ? "vertical cut" : "music"} · ${ADDON_PRICES[addon]}`;
+  return (
+    <div className="grid gap-2">
+      <button
+        type="button"
+        onClick={() => void start()}
+        disabled={state.kind === "busy"}
+        className="inline-flex min-h-11 w-fit items-center gap-2 rounded-xl bg-coral px-4 text-sm font-bold text-navy-deep transition hover:bg-coral-light disabled:cursor-wait disabled:opacity-70"
+      >
+        {state.kind === "busy" ? "Starting…" : label} <span aria-hidden="true">→</span>
+      </button>
+      {state.kind === "error" ? (
+        <p role="alert" className="text-sm text-danger">
+          {state.message}
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
+function RetryFullFilm({ previewId, session, onDone }: { previewId: string; session: Session; onDone: () => Promise<void> }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  async function retry() {
+    setBusy(true);
+    setError(null);
+    const response = await fetch("/api/host/upgrade", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${await accessToken(session)}` },
+      body: JSON.stringify({ preview_id: previewId }),
+    }).catch(() => null);
+    const body = (await response?.json().catch(() => null)) as { error?: string } | null;
+    setBusy(false);
+    if (!response?.ok) setError(body?.error ?? "We couldn't restart it. Try again.");
+    await onDone();
+  }
+  return (
+    <div className="grid gap-2">
+      <button
+        type="button"
+        onClick={() => void retry()}
+        disabled={busy}
+        className="inline-flex min-h-11 w-fit items-center gap-2 rounded-xl border border-coral/60 px-4 text-sm font-semibold text-white transition hover:bg-coral hover:text-navy-deep disabled:cursor-wait disabled:opacity-70"
+      >
+        {busy ? "Restarting…" : "Try again (demo)"}
+      </button>
+      {error ? (
+        <p role="alert" className="text-sm text-danger">
+          {error}
+        </p>
+      ) : null}
+    </div>
   );
 }
 
@@ -438,7 +726,13 @@ function RenderStatus({ film }: { film: Film }) {
       <p className="text-xs leading-5 text-fog">
         {processing
           ? `Started ${minutesSince(film.render_started_at)} min ago. ${
-              film.tier === "preview" ? "A preview usually takes 5 to 15 minutes." : "A 1080p film usually takes 10 to 30 minutes."
+              film.tier === "preview"
+                ? "A preview usually takes 5 to 15 minutes."
+                : film.tier === "vertical"
+                  ? "A vertical cut usually takes 2 to 5 minutes."
+                  : film.tier === "music"
+                    ? "Music usually takes 2 to 4 minutes."
+                    : "A 1080p film usually takes 10 to 30 minutes."
             }`
           : waited >= 30
             ? "This is taking longer than usual. Your film is safe in the queue, so there's no need to submit it again."
@@ -486,6 +780,8 @@ function PreviewRequest({
   onQueued: () => Promise<void>;
 }) {
   const [listing, setListing] = useState("");
+  const [source, setSource] = useState<ListingSource>(preferredSource(session));
+  const info = SOURCE_INFO[source];
   const [photos, setPhotos] = useState<Picked[]>([]);
   const [rights, setRights] = useState(false);
   const [state, setState] = useState<
@@ -499,8 +795,12 @@ function PreviewRequest({
   useEffect(() => {
     try {
       const pending = sessionStorage.getItem(PENDING_LISTING_KEY);
-      // eslint-disable-next-line react-hooks/set-state-in-effect -- read once from sessionStorage
-      if (pending) setListing(pending);
+      if (pending) {
+        // eslint-disable-next-line react-hooks/set-state-in-effect -- read once from sessionStorage
+        setListing(pending);
+        if (/vrbo|homeaway/i.test(pending)) setSource("vrbo");
+        else if (!/airbnb\./i.test(pending)) setSource("mls");
+      }
     } catch {
       /* ignore */
     }
@@ -533,8 +833,8 @@ function PreviewRequest({
   }
 
   async function importListing() {
-    if (!/airbnb\./i.test(listing)) {
-      setState({ kind: "error", message: "Paste your Airbnb listing link first." });
+    if (!listingUrlFor(listing, source)) {
+      setState({ kind: "error", message: `Paste your ${info.label} listing link first.` });
       return;
     }
     if (!rights) {
@@ -546,7 +846,7 @@ function PreviewRequest({
       const response = await fetch("/api/host/import-listing", {
         method: "POST",
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${await accessToken(session)}` },
-        body: JSON.stringify({ listing_url: listing, confirm_rights: true }),
+        body: JSON.stringify({ listing_url: listing, listing_source: source, confirm_rights: true }),
       });
       const body = (await response.json().catch(() => null)) as {
         photos?: { path: string; label: string; preview_url: string | null }[];
@@ -571,8 +871,8 @@ function PreviewRequest({
 
   async function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!/airbnb\./i.test(listing)) {
-      setState({ kind: "error", message: "Paste the full link to your Airbnb listing, like airbnb.com/rooms/12345678." });
+    if (!listingUrlFor(listing, source)) {
+      setState({ kind: "error", message: `Paste the full link to your ${info.label} listing, like ${info.example}.` });
       return;
     }
     if (photos.length < HOST_MIN_PHOTOS) {
@@ -616,6 +916,7 @@ function PreviewRequest({
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${await accessToken(session)}` },
         body: JSON.stringify({
           listing_url: listing,
+          listing_source: source,
           photo_paths: paths,
           photo_labels: photos.map((p) => p.label),
           name: firstName || null,
@@ -655,14 +956,40 @@ function PreviewRequest({
         {demo ? "Demo accounts can make as many previews as needed." : "One free preview per account."}
       </p>
       <form onSubmit={submit} noValidate className="mt-6 grid gap-4">
+        <fieldset className="grid gap-2">
+          <legend className="mb-1.5 text-xs font-semibold text-mist">Where is your listing?</legend>
+          <div role="radiogroup" className="flex flex-wrap gap-2">
+            {LISTING_SOURCES.map((s) => (
+              <label
+                key={s}
+                className={`cursor-pointer rounded-xl border px-4 py-2.5 text-sm font-semibold transition has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-coral ${
+                  source === s ? "border-coral bg-coral/15 text-white" : "border-white/15 text-mist hover:border-white/40"
+                }`}
+              >
+                <input
+                  type="radio"
+                  name="source"
+                  value={s}
+                  checked={source === s}
+                  onChange={() => {
+                    setSource(s);
+                    if (state.kind === "error") setState({ kind: "idle" });
+                  }}
+                  className="sr-only"
+                />
+                {SOURCE_INFO[s].label}
+              </label>
+            ))}
+          </div>
+        </fieldset>
         <label className="grid gap-1.5">
-          <span className="text-xs font-semibold text-mist">Your Airbnb listing link</span>
+          <span className="text-xs font-semibold text-mist">{info.field}</span>
           <input
             type="url"
             inputMode="url"
             value={listing}
             onChange={(e) => setListing(e.target.value)}
-            placeholder="https://www.airbnb.com/rooms/12345678"
+            placeholder={info.placeholder}
             className={`min-h-12 rounded-xl border px-4 text-sm outline-none transition ${field}`}
           />
         </label>
@@ -685,6 +1012,7 @@ function PreviewRequest({
           >
             Grab photos from my listing
           </button>
+          <p className="text-xs leading-5 text-fog">{info.canImport}</p>
         </div>
 
         <div className="grid gap-2">
