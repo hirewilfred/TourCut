@@ -171,7 +171,7 @@ function FilmRow({ film }: { film: Film }) {
       ) : null}
       {film.status === "ready" && film.tier === "preview" ? (
         <p className="text-sm leading-6 text-mist">
-          This preview is watermarked. Love it? We&apos;ll be in touch about licensing the clean 1080p film.
+          This preview is a watermarked 720p cut with no sound. Love it? We&apos;ll be in touch about licensing the clean 1080p film with music.
         </p>
       ) : null}
     </li>

@@ -174,20 +174,23 @@ export async function assembleFilm({ clips, heroPhoto, closingText, preview, dir
   if (parts.length === 1) chain.push("[0:v]null[cut]");
   const total = durations.reduce((a, b) => a + b, 0) - FADE * (parts.length - 1);
 
-  // Previews: a full-frame watermark (tiled diagonal logos + "PREVIEW") on every frame.
+  // Previews: a full-frame watermark (tiled diagonal logos + "PREVIEW") on every frame,
+  // delivered at 720p with no audio. Paid films stay 1080p with music.
   const logoIndex = parts.length;
   const extraInputs = [];
   let videoOut = "[cut]";
   if (preview) {
     extraInputs.push("-i", await watermarkPlate(dir));
-    chain.push(`[cut][${logoIndex}:v]overlay=0:0:format=auto,format=yuv420p[final]`);
+    chain.push(`[cut][${logoIndex}:v]overlay=0:0:format=auto,scale=1280:720:flags=lanczos,format=yuv420p[final]`);
     videoOut = "[final]";
   }
 
-  // Music, or a silent track so every player handles the file.
-  const music = findMusic();
-  const audioIndex = logoIndex + (preview ? 1 : 0);
-  if (music) {
+  // Paid films: music, or a silent track so every player handles the file. Previews: no audio.
+  const music = preview ? null : findMusic();
+  const audioIndex = logoIndex;
+  if (preview) {
+    // no audio stream
+  } else if (music) {
     extraInputs.push("-stream_loop", "-1", "-i", music);
     chain.push(
       `[${audioIndex}:a]atrim=0:${total.toFixed(3)},afade=t=in:st=0:d=1,afade=t=out:st=${(total - 2.5).toFixed(3)}:d=2.5,volume=0.85[aud]`,
@@ -201,9 +204,10 @@ export async function assembleFilm({ clips, heroPhoto, closingText, preview, dir
   await ffmpeg([
     ...inputs, ...extraInputs,
     "-filter_complex", chain.join(";"),
-    "-map", videoOut, "-map", "[aud]",
+    "-map", videoOut,
+    ...(preview ? ["-an"] : ["-map", "[aud]", "-c:a", "aac", "-b:a", "160k", "-shortest"]),
     "-c:v", "libx264", "-preset", "fast", "-crf", "20", "-pix_fmt", "yuv420p",
-    "-c:a", "aac", "-b:a", "160k", "-shortest", "-movflags", "+faststart", film,
+    "-movflags", "+faststart", film,
   ]);
 
   const thumbnail = path.join(dir, "thumbnail.jpg");

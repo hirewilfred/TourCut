@@ -623,7 +623,7 @@ const FAQS: { q: string; a: string }[] = [
   },
   {
     q: "What's the difference between the preview and the full film?",
-    a: `The free preview is watermarked and plays on a private page. The full film (${DEFAULT_OFFER_PRICE}) is the unwatermarked 1080p master MP4 that you can post anywhere.`,
+    a: `The free preview is a watermarked 720p cut with no sound, and it plays on a private page. The full film (${DEFAULT_OFFER_PRICE}) is the unwatermarked 1080p master MP4 that you can post anywhere.`,
   },
   {
     q: "Where can I use my film?",
