@@ -11,6 +11,7 @@ const run = promisify(execFile);
 const here = path.dirname(fileURLToPath(import.meta.url));
 export const ASSETS = path.join(here, "assets");
 const FONT = path.join(ASSETS, "Montserrat-SemiBold.ttf");
+const FONT_BOLD = path.join(ASSETS, "Montserrat-Bold.ttf");
 const LOGO = path.join(ASSETS, "tourcut-logo-white.png");
 
 const W = 1920;
@@ -87,7 +88,9 @@ async function endCard(heroPhoto, closingText, preview, dir) {
   const textFile = path.join(dir, "closing.txt");
   await writeFile(textFile, wrapLines(closingText));
   const subFile = path.join(dir, "sub.txt");
-  await writeFile(subFile, preview ? "Preview  ·  Made with TourCut" : "");
+  // Previews already carry "Watermarked preview · TourCut" on every frame.
+  void preview;
+  await writeFile(subFile, "");
   const out = path.join(dir, "endcard.mp4");
   const fadeIn = (start) => `alpha='if(lt(t,${start}),0,if(lt(t,${start + 0.8}),(t-${start})/0.8,1))'`;
   const filter = [
@@ -103,6 +106,34 @@ async function endCard(heroPhoto, closingText, preview, dir) {
     "-filter_complex", filter, "-map", "[v]",
     "-r", String(FPS), "-c:v", "libx264", "-preset", "fast", "-crf", "18", "-pix_fmt", "yuv420p", out,
   ]);
+  return out;
+}
+
+/**
+ * Builds a transparent 1920x1080 PNG covering the whole frame: the TourCut logo
+ * tiled on a diagonal grid, plus a large "PREVIEW" mark across the centre.
+ * Hard to crop out, while the property stays easy to see.
+ */
+export async function watermarkPlate(dir) {
+  const out = path.join(dir, "watermark.png");
+  const CELL_W = 560;
+  const CELL_H = 300;
+  const COLS = 7;
+  const ROWS = 7;
+  const filter = [
+    `[0:v]scale=300:-1,format=rgba,colorchannelmixer=aa=0.26,pad=${CELL_W}:${CELL_H}:(ow-iw)/2:(oh-ih)/2:color=black@0[cell]`,
+    `[cell]loop=loop=${COLS * ROWS - 1}:size=1:start=0,tile=${COLS}x${ROWS}[grid]`,
+    `[grid]rotate=a=-22*PI/180:c=none:ow=iw:oh=ih,crop=${W}:${H}[tiles]`,
+    // Text is drawn as a grey mask, then used as the alpha of solid white
+    // (drawtext straight onto a transparent layer comes out dark).
+    `color=c=black:s=${W}x${H},format=gray,` +
+      `drawtext=fontfile='${FONT_BOLD}':text='PREVIEW':fontcolor=0x5A5A5A:fontsize=260:x=(w-text_w)/2:y=(h-text_h)/2,` +
+      `drawtext=fontfile='${FONT}':text='Watermarked preview  ·  TourCut':fontcolor=0xB0B0B0:fontsize=34:x=(w-text_w)/2:y=h-90[mask]`,
+    `color=c=white:s=${W}x${H},format=rgba[white]`,
+    `[white][mask]alphamerge[text]`,
+    `[tiles][text]overlay=0:0:format=auto[wm]`,
+  ].join(";");
+  await ffmpeg(["-i", LOGO, "-filter_complex", filter, "-map", "[wm]", "-frames:v", "1", "-update", "1", out]);
   return out;
 }
 
@@ -143,14 +174,13 @@ export async function assembleFilm({ clips, heroPhoto, closingText, preview, dir
   if (parts.length === 1) chain.push("[0:v]null[cut]");
   const total = durations.reduce((a, b) => a + b, 0) - FADE * (parts.length - 1);
 
-  // Watermark on previews.
+  // Previews: a full-frame watermark (tiled diagonal logos + "PREVIEW") on every frame.
   const logoIndex = parts.length;
   const extraInputs = [];
   let videoOut = "[cut]";
   if (preview) {
-    extraInputs.push("-i", LOGO);
-    chain.push(`[${logoIndex}:v]scale=300:-1,format=rgba,colorchannelmixer=aa=0.4[wm]`);
-    chain.push(`[cut][wm]overlay=W-w-48:H-h-40[final]`);
+    extraInputs.push("-i", await watermarkPlate(dir));
+    chain.push(`[cut][${logoIndex}:v]overlay=0:0:format=auto,format=yuv420p[final]`);
     videoOut = "[final]";
   }
 

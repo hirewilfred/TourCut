@@ -18,7 +18,11 @@ export const MAX_FULL_PHOTOS = 12;
 export const MAX_ENHANCE_PHOTOS = 12; // "Enhance photos" takes 1 to 12
 export const MAX_PHOTO_BYTES = 10 * 1024 * 1024;
 export const PHOTO_PATH_PATTERN = /^uploads\/[0-9a-f-]{36}\/\d{2}\.(jpg|png)$/;
+// Hosts upload into their own folder: hosts/<user id>/<batch id>/<nn>.jpg
+export const HOST_MIN_PHOTOS = 3;
+export const HOST_MAX_PHOTOS = 12;
+export const MIN_PASSWORD_LENGTH = 8;
 
-export const SUPABASE_URL_FALLBACK = "https://mhkercoydgobtbpyuxqr.supabase.co";
+export const SUPABASE_URL_FALLBACK = "https://bmwlwrondakkgyppppox.supabase.co";
 export const SUPABASE_PUBLISHABLE_KEY_FALLBACK =
-  "sb_publishable_IS9sAvpXpAcVyvleSoK5Jg_xja81gkl";
+  "sb_publishable_Ywwca3yYJM9E1r47wAzHVg_qPic4y0p";
