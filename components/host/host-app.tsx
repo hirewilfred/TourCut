@@ -17,6 +17,10 @@ type Film = {
   created_at: string;
   completed_at: string | null;
   photo_count: number;
+  render_stage: string | null;
+  render_progress: number | null;
+  render_started_at: string | null;
+  queue_position: number | null;
 };
 
 const card = "rounded-3xl border border-white/10 bg-navy/70 p-6 backdrop-blur-md sm:p-8";
@@ -76,7 +80,7 @@ function Dashboard({ session }: { session: Session }) {
   const active = films?.some((f) => f.status === "queued" || f.status === "processing") ?? false;
   useEffect(() => {
     if (!active) return;
-    const timer = window.setInterval(() => void load(), 15_000);
+    const timer = window.setInterval(() => void load(), 8_000);
     return () => window.clearInterval(timer);
   }, [active, load]);
 
@@ -159,11 +163,7 @@ function FilmRow({ film }: { film: Film }) {
           className="aspect-video w-full rounded-2xl bg-black"
         />
       ) : null}
-      {film.status === "queued" || film.status === "processing" ? (
-        <p className="text-sm leading-6 text-mist">
-          Films usually take 15 to 30 minutes. This page updates on its own, so you can leave it open or come back later.
-        </p>
-      ) : null}
+      {film.status === "queued" || film.status === "processing" ? <RenderStatus film={film} /> : null}
       {film.status === "failed" ? (
         <p className="text-sm leading-6 text-mist">
           Something went wrong cutting this film. Our team sees it in the studio and will rerun it for you.
@@ -175,6 +175,73 @@ function FilmRow({ film }: { film: Film }) {
         </p>
       ) : null}
     </li>
+  );
+}
+
+function minutesSince(iso: string | null): number {
+  if (!iso) return 0;
+  const ms = Date.now() - new Date(iso).getTime();
+  return Number.isFinite(ms) ? Math.max(0, Math.floor(ms / 60000)) : 0;
+}
+
+const STEPS = ["Queued", "Planning", "Filming", "Editing", "Ready"] as const;
+
+/** Progress bar for a film that is waiting or rendering. */
+function RenderStatus({ film }: { film: Film }) {
+  const processing = film.status === "processing";
+  const percent = processing ? Math.min(99, Math.max(3, film.render_progress ?? 3)) : null;
+  const waited = minutesSince(film.created_at);
+  // 0 Queued · 1 Planning · 2 Filming · 3 Editing · 4 Ready
+  const current = percent === null ? 0 : percent < 15 ? 1 : percent < 82 ? 2 : 3;
+  const label = processing
+    ? (film.render_stage ?? "Starting")
+    : film.queue_position && film.queue_position > 1
+      ? `In line: ${film.queue_position - 1} film${film.queue_position - 1 === 1 ? "" : "s"} ahead of yours`
+      : "Next in line. Waiting for the studio to start";
+
+  return (
+    <div className="grid gap-2">
+      <div className="flex items-baseline justify-between gap-3 text-sm">
+        <span className="font-semibold text-white">{label}</span>
+        <span className="tabular-nums text-fog">{percent !== null ? `${percent}%` : "Queued"}</span>
+      </div>
+      <div
+        role="progressbar"
+        aria-label="Film progress"
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-valuenow={percent ?? undefined}
+        aria-valuetext={percent !== null ? `${label}, ${percent}%` : label}
+        className="relative h-2.5 overflow-hidden rounded-full bg-white/10"
+      >
+        {percent !== null ? (
+          <div
+            className="h-full rounded-full bg-gradient-to-r from-coral to-coral-light transition-[width] duration-700 ease-out"
+            style={{ width: `${percent}%` }}
+          />
+        ) : (
+          <div className="absolute inset-y-0 w-1/3 animate-[tourcut-queue_1.6s_ease-in-out_infinite] rounded-full bg-white/25 motion-reduce:animate-none" />
+        )}
+      </div>
+      <ol className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-fog" aria-label="Steps">
+        {STEPS.map((step, i) => {
+          const state = i < current ? "done" : i === current ? "now" : "todo";
+          return (
+            <li key={step} className={state === "done" ? "text-aqua" : state === "now" ? "font-semibold text-white" : ""}>
+              {state === "done" ? "✓ " : ""}
+              {step}
+            </li>
+          );
+        })}
+      </ol>
+      <p className="text-xs leading-5 text-fog">
+        {processing
+          ? `Started ${minutesSince(film.render_started_at)} min ago. A preview usually takes 5 to 15 minutes.`
+          : waited >= 30
+            ? "This is taking longer than usual. Your film is safe in the queue, so there's no need to submit it again."
+            : "This page updates on its own, so you can leave it open or come back later."}
+      </p>
+    </div>
   );
 }
 
