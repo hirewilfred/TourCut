@@ -4,7 +4,8 @@ import { LogoMark } from "@/components/brand-logo";
 const NAV = [
   { href: "#how-it-works", label: "How it works" },
   { href: "#what-you-get", label: "What you get" },
-  { href: "#compare", label: "Compare" },
+  { href: "#stays", label: "Stays" },
+  { href: "#add-ons", label: "Add-ons" },
   { href: "#pricing", label: "Pricing" },
   { href: "#faq", label: "FAQ" },
 ];

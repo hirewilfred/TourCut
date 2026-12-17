@@ -252,7 +252,7 @@ export async function POST(request: Request) {
       {
         error: html
           ? "We couldn't find photos on that listing. Add your photos below instead."
-          : `${SOURCE_INFO[source].label} didn't let us read that page. Add your photos below instead.`,
+          : `${SOURCE_INFO[source].noun} didn't let us read that page. Add your photos below instead.`,
         code: "manual",
       },
       422,

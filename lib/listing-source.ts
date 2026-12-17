@@ -7,10 +7,11 @@ export type ListingSource = (typeof LISTING_SOURCES)[number];
 
 export const SOURCE_INFO: Record<
   ListingSource,
-  { label: string; field: string; placeholder: string; example: string; canImport: string }
+  { label: string; noun: string; field: string; placeholder: string; example: string; canImport: string }
 > = {
   airbnb: {
     label: "Airbnb",
+    noun: "Airbnb",
     field: "Your Airbnb listing link",
     placeholder: "https://www.airbnb.com/rooms/12345678",
     example: "airbnb.com/rooms/12345678",
@@ -18,6 +19,7 @@ export const SOURCE_INFO: Record<
   },
   vrbo: {
     label: "VRBO",
+    noun: "VRBO",
     field: "Your VRBO listing link",
     placeholder: "https://www.vrbo.com/1234567",
     example: "vrbo.com/1234567",
@@ -25,6 +27,7 @@ export const SOURCE_INFO: Record<
   },
   mls: {
     label: "MLS listing",
+    noun: "MLS",
     field: "Your MLS listing link (realtor.ca, realtor.com or your brokerage page)",
     placeholder: "https://www.realtor.ca/real-estate/12345678/…",
     example: "realtor.ca/real-estate/12345678",
@@ -76,5 +79,5 @@ export function canFetchListing(url: URL, source: ListingSource): boolean {
 }
 
 export function invalidListingMessage(source: ListingSource): string {
-  return `Paste the full link to your ${SOURCE_INFO[source].label} listing, like ${SOURCE_INFO[source].example}.`;
+  return `Paste the full link to your ${SOURCE_INFO[source].noun} listing, like ${SOURCE_INFO[source].example}.`;
 }

@@ -8,7 +8,7 @@ import { LISTING_SOURCES, type ListingSource, SOURCE_INFO, isListingSource } fro
 import { browserSupabase } from "@/lib/supabase-browser";
 
 const input =
-  "min-h-12 rounded-xl border border-white/15 bg-white/[0.06] px-4 text-sm text-white outline-none transition placeholder:text-fog focus:border-coral";
+  "min-h-12 w-full min-w-0 rounded-xl border border-white/15 bg-white/[0.06] px-4 text-sm text-white outline-none transition placeholder:text-fog focus:border-coral";
 type Status = { kind: "idle" | "saving" } | { kind: "ok" | "error"; message: string };
 
 export function preferredSource(session: Session): ListingSource {
@@ -72,20 +72,20 @@ export function AccountSettings({ session }: { session: Session }) {
     ) : null;
 
   return (
-    <div className="grid gap-8 lg:grid-cols-2">
+    <div className="grid gap-8 lg:grid-cols-2 [&>*]:min-w-0">
       <form onSubmit={saveProfile} className="grid content-start gap-4">
         <h3 className="text-sm font-bold uppercase tracking-[0.14em] text-coral">Profile</h3>
         <div className="grid gap-3 sm:grid-cols-2">
-          <label className="grid gap-1.5">
+          <label className="grid min-w-0 gap-1.5">
             <span className="text-xs font-semibold text-mist">First name</span>
             <input value={firstName} onChange={(e) => setFirstName(e.target.value)} autoComplete="given-name" maxLength={80} className={input} />
           </label>
-          <label className="grid gap-1.5">
+          <label className="grid min-w-0 gap-1.5">
             <span className="text-xs font-semibold text-mist">Last name</span>
             <input value={lastName} onChange={(e) => setLastName(e.target.value)} autoComplete="family-name" maxLength={80} className={input} />
           </label>
         </div>
-        <label className="grid gap-1.5">
+        <label className="grid min-w-0 gap-1.5">
           <span className="text-xs font-semibold text-mist">Email</span>
           <input value={session.user.email ?? ""} readOnly className={`${input} opacity-70`} />
         </label>
@@ -121,11 +121,11 @@ export function AccountSettings({ session }: { session: Session }) {
       <div className="grid content-start gap-8">
         <form onSubmit={savePassword} className="grid gap-4">
           <h3 className="text-sm font-bold uppercase tracking-[0.14em] text-coral">Password</h3>
-          <label className="grid gap-1.5">
+          <label className="grid min-w-0 gap-1.5">
             <span className="text-xs font-semibold text-mist">New password (at least {MIN_PASSWORD_LENGTH} characters)</span>
             <PasswordInput name="new_password" autoComplete="new-password" className={input} value={password} onChange={setPassword} />
           </label>
-          <label className="grid gap-1.5">
+          <label className="grid min-w-0 gap-1.5">
             <span className="text-xs font-semibold text-mist">Confirm new password</span>
             <PasswordInput name="confirm_password" autoComplete="new-password" className={input} value={confirm} onChange={setConfirm} />
           </label>

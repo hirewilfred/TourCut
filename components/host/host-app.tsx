@@ -593,7 +593,7 @@ function CancelButton({ film, demo, onDone }: { film: Film; demo: boolean; onDon
         disabled={busy}
         className="rounded-xl border border-white/15 px-4 py-2 text-sm font-semibold text-mist transition hover:border-danger hover:text-white disabled:cursor-wait disabled:opacity-70"
       >
-        {busy ? "Cancelling…" : film.tier === "preview" ? "Cancel preview" : "Cancel film"}
+        {busy ? "Cancelling…" : film.tier === "preview" ? "Cancel preview" : film.tier === "vertical" || film.tier === "music" ? "Cancel" : "Cancel film"}
       </button>
       {error ? (
         <p role="alert" className="text-sm text-danger">
@@ -834,7 +834,7 @@ function PreviewRequest({
 
   async function importListing() {
     if (!listingUrlFor(listing, source)) {
-      setState({ kind: "error", message: `Paste your ${info.label} listing link first.` });
+      setState({ kind: "error", message: `Paste your ${info.noun} listing link first.` });
       return;
     }
     if (!rights) {
@@ -872,7 +872,7 @@ function PreviewRequest({
   async function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!listingUrlFor(listing, source)) {
-      setState({ kind: "error", message: `Paste the full link to your ${info.label} listing, like ${info.example}.` });
+      setState({ kind: "error", message: `Paste the full link to your ${info.noun} listing, like ${info.example}.` });
       return;
     }
     if (photos.length < HOST_MIN_PHOTOS) {

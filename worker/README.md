@@ -116,3 +116,19 @@ the framing, that photo gets an ffmpeg colour/sharpen pass instead. Results land
 `listing-videos/photos/{job}/` with a ZIP of all of them.
 
 Local test: `node render.mjs --local-enhance <photos-dir> <out-dir> [ai]`
+
+## Add-ons (vertical cut, music)
+
+Jobs with tier `vertical` or `music` belong to a ready 1080p film (`parent_job_id`). They reuse
+the film's saved clips (`films/<id>/clips/NN.mp4`, recorded in `clip_paths` when a 1080p film
+finishes), so neither one spends video credits.
+
+- **vertical:** each clip is cover-scaled to 1080x1920 with a slow horizontal pan (alternating
+  direction), followed by a vertical closing card. If the film already has music, it is included.
+- **music:** one instrumental from Suno through kie.ai (`/api/v1/generate`, about 12 credits,
+  style `MUSIC_STYLE`, model `MUSIC_MODEL`, default `V4_5`). The track is stored at
+  `films/<film id>/music-<time>.mp3`, then remuxed (video copied, no re-encode) into the 1080p film
+  and any ready vertical cut. Licensing for commercial use of Suno output through kie.ai should be
+  confirmed before selling music widely.
+
+Add-on jobs don't count towards `MAX_FILMS_PER_DAY`.

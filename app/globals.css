@@ -74,3 +74,29 @@
   0% { left: -33%; }
   100% { left: 100%; }
 }
+
+/* Platform band: two rows drifting in opposite directions. Paused for reduced motion and on hover. */
+@keyframes tourcut-marquee {
+  from { transform: translate3d(0, 0, 0); }
+  to { transform: translate3d(-50%, 0, 0); }
+}
+
+@utility marquee-track {
+  display: flex;
+  width: max-content;
+  animation: tourcut-marquee var(--marquee-duration, 38s) linear infinite;
+}
+
+@utility marquee-reverse {
+  animation-direction: reverse;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .marquee-track {
+    animation: none;
+  }
+}
+
+.marquee:hover .marquee-track {
+  animation-play-state: paused;
+}
