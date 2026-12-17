@@ -81,7 +81,7 @@ function parsePlan(text, count, tier) {
   const shots = (Array.isArray(parsed.shots) ? parsed.shots : [])
     .filter((s) => Number.isInteger(s?.photo) && s.photo >= 0 && s.photo < count && typeof s.prompt === "string")
     // A photo appears once, except the closing hero may reuse the opening exterior.
-    .filter((s) => (s.room === "hero" || !seen.has(s.photo) ? (seen.add(s.photo), true) : false))
+    .filter((s) => (/^hero/.test(s.room) || !seen.has(s.photo) ? (seen.add(s.photo), true) : false))
     .map((s) => ({ photo: s.photo, room: String(s.room || "unknown").slice(0, 40), prompt: s.prompt.slice(0, 600) }));
   const limit = tier === "preview" ? 4 : 12;
   return shots.length > 0 ? shots.slice(0, limit) : null;
@@ -380,7 +380,11 @@ async function processJob(db, job) {
         ),
     });
     if (!FREE_MODE && clips.every((c) => c.engine === "photo-motion")) {
-      throw new Error("Every AI clip failed. Check the AI Gateway key and credit balance.");
+      throw new Error(
+        KIE_API_KEY
+          ? "Every AI clip failed. Check the kie.ai credit balance (kie.ai → Billing) and key."
+          : "Every AI clip failed. Check the AI Gateway key and credit balance.",
+      );
     }
 
     await stopIfCancelled(db, job.id);
