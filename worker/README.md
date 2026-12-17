@@ -22,6 +22,17 @@ Runs in GitHub Actions: `.github/workflows/render.yml`.
 
 A daily cap (`MAX_FILMS_PER_DAY`, default 10) stops runaway spend.
 
+## Free mode (no AI spend)
+
+With no `AI_GATEWAY_API_KEY` secret, or with the Actions variable `VIDEO_MODEL` set to `none`,
+the worker makes no paid AI calls: shots are slow pan-and-zoom moves on the photos (ffmpeg),
+with the same edit, closing card and preview watermark. Use it to test the full flow at no cost.
+Add the key (and remove `VIDEO_MODEL=none`) to switch back to AI camera motion.
+The shot plan records `photo-motion (free mode)` so free films are easy to spot.
+
+Other AI Gateway video models work by setting `VIDEO_MODEL`, e.g.
+`spacexai/grok-imagine-video-1.5-lite` (untested here).
+
 ## Cost (Vercel AI Gateway list prices, USD)
 
 | Film | Clips | Kling cost |
