@@ -18,6 +18,7 @@ const STATUS_LABEL: Record<JobStatus, string> = {
   processing: "Rendering",
   ready: "Ready",
   failed: "Failed",
+  cancelled: "Cancelled",
 };
 
 const STATUS_CLASS: Record<JobStatus, string> = {
@@ -25,6 +26,7 @@ const STATUS_CLASS: Record<JobStatus, string> = {
   processing: "border-amber/40 bg-amber/10 text-amber",
   ready: "border-aqua/40 bg-aqua/10 text-aqua",
   failed: "border-danger/40 bg-danger/10 text-danger",
+  cancelled: "border-white/20 bg-white/5 text-fog",
 };
 
 const APPROVAL_LABEL: Record<ApprovalStatus, string> = {

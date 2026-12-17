@@ -28,6 +28,11 @@ export const ROLE_PROMPTS = {
     "Slow, fluid camera glide through the space, natural light, highlighting the design and comfort, warm and inviting.",
   hero:
     "Slow, graceful pull-back revealing the whole property bathed in warm golden-hour sunlight, long soft shadows, windows glowing gently, a calm and memorable closing hero shot.",
+  // Listings with no outside photo open and close inside.
+  opening:
+    "Smooth, slow opening glide into the space, soft natural daylight through the windows, realistic lighting, upscale travel commercial look, warm and inviting.",
+  heroInterior:
+    "Slow, graceful pull-back as warm golden-hour sunlight streams through the windows, long soft shadows across the room, a calm and memorable closing shot.",
 };
 
 const KINDS = [
@@ -61,14 +66,24 @@ export function cinematicPlan(labels, count, tier) {
 
   let opening;
   let hero;
+  let inside = false; // no exterior, outdoor or view photo
   if (labelled) {
     const ext = of("exterior");
-    opening = ext[0] ?? of("outdoor")[0] ?? of("view")[0] ?? 0;
-    hero = ext.find((i) => i !== opening) ?? of("view").find((i) => i !== opening) ?? opening;
+    const outsideFirst = ext[0] ?? of("outdoor")[0] ?? of("view")[0];
+    if (outsideFirst === undefined) {
+      inside = true;
+      opening = of("living")[0] ?? 0;
+      hero = of("living").find((i) => i !== opening) ?? of("bedroom")[0] ?? opening;
+    } else {
+      opening = outsideFirst;
+      hero = ext.find((i) => i !== opening) ?? of("view").find((i) => i !== opening) ?? opening;
+    }
   } else {
     opening = 0;
     hero = 0;
   }
+  const open = () => shot(opening, inside ? "opening" : "establishing");
+  const close = () => shot(hero, inside ? "heroInterior" : "hero");
 
   const used = new Set([opening, hero]);
   const take = (list, n) => {
@@ -94,7 +109,7 @@ export function cinematicPlan(labels, count, tier) {
     const middle = [];
     if (main !== undefined) middle.push(shot(main, labelled ? kinds[main] === "other" ? "interior" : kinds[main] : "interior"));
     if (detail !== undefined) middle.push(shot(detail, "detail"));
-    return [shot(opening, "establishing"), ...middle, shot(hero, "hero")].map(fixRole);
+    return [open(), ...middle, close()].map(fixRole);
   }
 
   // Full film: arrival, living spaces, kitchen and dining, bedrooms (with one detail shot),
@@ -113,7 +128,7 @@ export function cinematicPlan(labels, count, tier) {
     const order = rest();
     order.forEach((i, n) => middle.push(shot(i, n === order.length - 1 && order.length > 2 ? "detail" : "interior")));
   }
-  return [shot(opening, "establishing"), ...middle.slice(0, 10), shot(hero, "hero")].map(fixRole);
+  return [open(), ...middle.slice(0, 10), close()].map(fixRole);
 }
 
 function fixRole(s) {

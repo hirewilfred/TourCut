@@ -9,7 +9,7 @@ import { PENDING_LISTING_KEY, browserSupabase } from "@/lib/supabase-browser";
 type Film = {
   id: string;
   listing_url: string;
-  status: "queued" | "processing" | "ready" | "failed";
+  status: "queued" | "processing" | "ready" | "failed" | "cancelled";
   tier: "preview" | "full" | "photos";
   video_url: string | null;
   thumbnail_url: string | null;
@@ -231,7 +231,12 @@ function FilmRow({
           className="aspect-video w-full rounded-2xl bg-black"
         />
       ) : null}
-      {film.status === "queued" || film.status === "processing" ? <RenderStatus film={film} /> : null}
+      {film.status === "queued" || film.status === "processing" ? (
+        <>
+          <RenderStatus film={film} />
+          {film.tier === "preview" || demo ? <CancelButton film={film} demo={demo} onDone={onChange} /> : null}
+        </>
+      ) : null}
       {film.status === "failed" ? (
         <p className="text-sm leading-6 text-mist">
           Something went wrong cutting this film. Our team sees it in the studio and will rerun it for you.
@@ -260,6 +265,54 @@ function FilmRow({
         </a>
       ) : null}
     </li>
+  );
+}
+
+function CancelButton({ film, demo, onDone }: { film: Film; demo: boolean; onDone: () => Promise<void> }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const started = film.status === "processing";
+
+  async function cancel() {
+    const warning =
+      film.tier === "preview" && !demo
+        ? started
+          ? "Cancel this preview? It has already started, so it still counts as your free preview."
+          : "Cancel this preview? You can request a new one afterwards."
+        : "Cancel this film?";
+    if (!window.confirm(warning)) return;
+    setBusy(true);
+    setError(null);
+    const { error: rpcError } = await browserSupabase().rpc("cancel_film", { p_id: film.id });
+    setBusy(false);
+    if (rpcError) {
+      setError(
+        rpcError.message === "not_cancellable"
+          ? "This film can't be cancelled any more."
+          : "We couldn't cancel it. Try again.",
+      );
+      await onDone();
+      return;
+    }
+    await onDone();
+  }
+
+  return (
+    <div className="flex flex-wrap items-center gap-3">
+      <button
+        type="button"
+        onClick={() => void cancel()}
+        disabled={busy}
+        className="rounded-xl border border-white/15 px-4 py-2 text-sm font-semibold text-mist transition hover:border-danger hover:text-white disabled:cursor-wait disabled:opacity-70"
+      >
+        {busy ? "Cancelling…" : film.tier === "preview" ? "Cancel preview" : "Cancel film"}
+      </button>
+      {error ? (
+        <p role="alert" className="text-sm text-danger">
+          {error}
+        </p>
+      ) : null}
+    </div>
   );
 }
 
