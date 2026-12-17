@@ -17,7 +17,8 @@ import os from "node:os";
 import path from "node:path";
 import { ENHANCE_MODEL, aiEnhance, ffmpegEnhance, zipFiles } from "./enhance.mjs";
 import { assembleFilm, photoMotionClip } from "./film.mjs";
-import { DEFAULT_MOVES, PLANNER_SYSTEM, SHOT_GUARDRAILS, plannerUserText } from "./prompts.mjs";
+import { cinematicPlan } from "./cinematic.mjs";
+import { PLANNER_SYSTEM, SHOT_GUARDRAILS, plannerUserText } from "./prompts.mjs";
 
 const SUPABASE_URL = process.env.SUPABASE_URL || "https://bmwlwrondakkgyppppox.supabase.co";
 const VIDEO_MODEL = process.env.VIDEO_MODEL || "klingai/kling-v2.6-i2v";
@@ -62,10 +63,9 @@ async function mapLimit(items, limit, fn) {
 
 // ── Shot planning ────────────────────────────────────────────────────────────
 
-function defaultPlan(count, tier) {
-  const indexes = [...Array(count).keys()];
-  const chosen = tier === "preview" ? [0, Math.min(1, count - 1), count - 1].filter((v, i, a) => a.indexOf(v) === i) : indexes.slice(0, 12);
-  return chosen.map((photo, i) => ({ photo, room: "unknown", prompt: DEFAULT_MOVES[i % DEFAULT_MOVES.length] }));
+/** Planner-free plan: room labels (from the Airbnb import) or upload order. */
+function defaultPlan(labels, count, tier) {
+  return cinematicPlan(labels, count, tier);
 }
 
 function parsePlan(text, count, tier) {
@@ -80,15 +80,16 @@ function parsePlan(text, count, tier) {
   const seen = new Set();
   const shots = (Array.isArray(parsed.shots) ? parsed.shots : [])
     .filter((s) => Number.isInteger(s?.photo) && s.photo >= 0 && s.photo < count && typeof s.prompt === "string")
-    .filter((s) => (seen.has(s.photo) ? false : seen.add(s.photo)))
+    // A photo appears once, except the closing hero may reuse the opening exterior.
+    .filter((s) => (s.room === "hero" || !seen.has(s.photo) ? (seen.add(s.photo), true) : false))
     .map((s) => ({ photo: s.photo, room: String(s.room || "unknown").slice(0, 40), prompt: s.prompt.slice(0, 600) }));
-  const limit = tier === "preview" ? 3 : 12;
+  const limit = tier === "preview" ? 4 : 12;
   return shots.length > 0 ? shots.slice(0, limit) : null;
 }
 
 async function planShots(job, photoUrls) {
-  // The shot planner runs on the AI Gateway; without that key, use the default order.
-  if (FREE_MODE || !process.env.AI_GATEWAY_API_KEY) return { shots: defaultPlan(photoUrls.length, job.tier), planner: "default" };
+  // The vision planner runs on the AI Gateway; without that key, use the cinematic default plan.
+  if (FREE_MODE || !process.env.AI_GATEWAY_API_KEY) return { shots: defaultPlan(job.photo_labels, photoUrls.length, job.tier), planner: "default" };
   try {
     const { text } = await generateText({
       model: PLANNER_MODEL,
@@ -109,11 +110,11 @@ async function planShots(job, photoUrls) {
     });
     const shots = parsePlan(text, photoUrls.length, job.tier);
     if (shots) return { shots, planner: PLANNER_MODEL };
-    log("planner returned no usable plan; using upload order");
+    log("planner returned no usable plan; using the cinematic default");
   } catch (error) {
-    log("planner failed; using upload order:", error.message);
+    log("planner failed; using the cinematic default:", error.message);
   }
-  return { shots: defaultPlan(photoUrls.length, job.tier), planner: "default" };
+  return { shots: defaultPlan(job.photo_labels, photoUrls.length, job.tier), planner: "default" };
 }
 
 // ── Clips ────────────────────────────────────────────────────────────────────
@@ -328,7 +329,7 @@ async function processJob(db, job) {
   const dir = await mkdtemp(path.join(os.tmpdir(), `tourcut-${job.id}-`));
   try {
     const paths = (job.photo_paths || []).filter((p) => PHOTO_PATH.test(p));
-    const minimum = job.tier === "photos" ? 1 : job.tier === "preview" ? 3 : 4;
+    const minimum = job.tier === "photos" ? 1 : 3;
     if (paths.length < minimum) throw new Error(`Needs at least ${minimum} uploaded photos; found ${paths.length}.`);
     log(`job ${job.id}: clips by ${CLIP_ENGINE}`);
 
@@ -417,7 +418,7 @@ async function localTest(photosDir, outDir, preview) {
   if (photoFiles.length === 0) throw new Error("No photos in " + photosDir);
   await mkdir(outDir, { recursive: true });
   const tier = preview ? "preview" : "full";
-  const shots = defaultPlan(photoFiles.length, tier);
+  const shots = defaultPlan([], photoFiles.length, tier);
   const clips = await makeClips({ shots, photoFiles, photoUrls: [], tier, dir: outDir, useAi: false });
   const result = await assembleFilm({
     clips: clips.map((c) => c.file),

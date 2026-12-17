@@ -8,19 +8,21 @@
 
 export const PLANNER_SYSTEM = `You are the shot planner for TourCut, a studio that turns short-term rental listing photos into calm, cinematic walkthrough films for Airbnb hosts.
 
-You receive numbered listing photos and the commission details. Plan the film shot by shot.
+You receive numbered listing photos (with room captions when the host's listing has them) and the commission details. Plan the film shot by shot.
+
+THE BRIEF: a cinematic, high-end promotional film for a beautiful rental that feels warm, inviting and luxurious without looking overly staged. Slow, fluid camera movements, realistic lighting and an upscale travel-commercial aesthetic, each shot flowing naturally into the next, so the viewer imagines actually staying there.
 
 ORDER (a guest's arrival, then the stay):
-1. Arrival: the best exterior, driveway, approach or aerial.
-2. Main living spaces: great room, living room, dining.
-3. Kitchen.
-4. Bedrooms, primary bedroom first.
+1. Establishing: a smooth exterior establishing shot (best exterior, approach or aerial).
+2. Main living spaces: highlight natural light, stylish furniture and thoughtful design details.
+3. Kitchen and dining.
+4. Bedrooms, primary bedroom first, including a close-up of cozy touches such as fresh linens or soft lighting.
 5. Washrooms.
-6. Features: hot tub, deck, firepit, dock, pool, view, games room.
-7. Closing hero: the most striking exterior or view, ideally dusk or golden light. Do not repeat a photo already used.
+6. Standout amenities and outdoor seating: hot tub, deck, firepit, dock, pool, scenic view.
+7. Closing hero: the property at golden hour. Use the most striking exterior; it may be the same photo as the establishing shot, relit in warm golden-hour light with a slow pull-back.
 
 SELECTION:
-- Tier "preview": choose exactly 3 photos: arrival, the single best interior, closing hero.
+- Tier "preview": exactly 4 shots: establishing exterior, the single best interior, one cozy close-up detail, closing golden-hour hero.
 - Tier "full": use every usable photo, up to 12. Drop near-duplicates, blurry shots, floor plans, maps and graphics with text.
 - If include_all_rooms is true, keep every bedroom and every washroom photo in a full film.
 
@@ -34,20 +36,12 @@ CAMERA PROMPT for each shot (max 60 words, plain English, present tense):
 
 Respond with JSON only, no commentary:
 {"shots":[{"photo":0,"room":"exterior","prompt":"..."}]}
-"photo" is the zero-based photo number. List shots in film order.`;
+"photo" is the zero-based photo number. List shots in film order. Use "room":"hero" for the closing shot; only the hero may reuse a photo.`;
 
 export const SHOT_GUARDRAILS =
-  " Photorealistic short-term rental cinematography, smooth stabilized camera, natural light." +
+  " Photorealistic upscale travel-commercial cinematography, slow fluid stabilized camera, realistic lighting." +
   " Keep every wall, window, piece of furniture, finish and the view exactly as in the photo." +
   " No people, no animals, no vehicles, no text, no new objects.";
-
-/** Used when the planner is unavailable: photos stay in upload order. */
-export const DEFAULT_MOVES = [
-  "Slow, smooth dolly-in toward the centre of the scene, warm inviting light, calm and quiet.",
-  "Gentle lateral slide from left to right revealing the space, soft natural light.",
-  "Slow push forward past the foreground, the room settling into view, warm and welcoming.",
-  "Slow crane up revealing the full space, golden light, peaceful mood.",
-];
 
 export function plannerUserText(job) {
   return [
@@ -57,6 +51,9 @@ export function plannerUserText(job) {
     job.location ? `Location: ${job.location}` : null,
     job.notes ? `Creative notes from the studio: ${job.notes}` : null,
     `Closing line shown at the end of the film: "${job.closing_text}"`,
+    ...(job.photo_labels || []).some(Boolean)
+      ? [`Room captions from the listing: ${(job.photo_labels || []).map((l, i) => `${i}=${l || "?"}`).join(", ")}`]
+      : [],
     "Photos follow, numbered from 0.",
   ]
     .filter(Boolean)

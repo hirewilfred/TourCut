@@ -17,7 +17,11 @@ The UI follows the TourCut brand guide in [`brand/`](./brand/README.md): navy, c
 
 - Hosts sign up with email and password (Supabase Auth). Accounts are created already confirmed by the server, so sign-up doesn't depend on Supabase's email sender.
 - Photos upload straight from the browser to the private `listing-photos` bucket under `hosts/<user id>/...`. Storage policies only let a host write into their own folder.
-- `POST /api/host/preview` calls the database function `request_free_preview`, which checks the listing link, photo ownership, **one free preview per account** (also a unique index) and a cap of 25 free previews a day, then queues a `preview` job and starts the render worker.
+- **Grab photos from my listing:** `POST /api/host/import-listing` reads the photo tour on the host's Airbnb page (photo, room name and caption), keeps up to 12 landscape photos (portrait only for outside shots) and copies them into the host's own folder. The host must tick a box confirming it is their listing and they can use the photos. Captions are saved as `photo_labels` and drive the shot order.
+- `POST /api/host/preview` calls the database function `request_free_preview`, which checks the listing link, photo ownership, **one free preview per account** (serialised with an advisory lock) and a cap of 25 free previews a day, then queues a `preview` job and starts the render worker.
+- **Demo accounts** skip the one-preview rule and unlock the 1080p film without paying. Flag an account in SQL (service role only):
+  `update auth.users set raw_app_meta_data = raw_app_meta_data || '{"tourcut_demo": true}' where email = '…';`
+- **1080p upgrade:** `POST /api/host/upgrade` on a ready preview. Demo accounts get the film straight away; everyone else goes to Stripe Checkout (`STRIPE_SECRET_KEY`, price `TOURCUT_FILM_PRICE_CENTS`, default 24900 CAD). On return, `/api/host/upgrade/confirm` verifies payment and `create_full_film` queues a `full` job from the same photos (one per preview). `/api/stripe/webhook` (`STRIPE_WEBHOOK_SECRET`, event `checkout.session.completed`) is the backstop if the host closes the tab. Paid films are 1080p, unwatermarked and downloadable from the account page.
 - Hosts read their films through `my_films()`, which returns only host-safe columns. The jobs table has no public policies; the studio and preview pages read it with the service-role key.
 - Previews are watermarked on every frame: tiled diagonal TourCut logos plus a large "PREVIEW" mark (`worker/film.mjs`, `watermarkPlate`).
 

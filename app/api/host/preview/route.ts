@@ -29,7 +29,8 @@ const RPC_ERRORS: Record<string, { status: number; message: string }> = {
 
 /**
  * Queues the signed-in host's free watermarked preview. The database function
- * request_free_preview enforces ownership, photo count and one preview per account.
+ * request_free_preview enforces ownership, photo count and one preview per account
+ * (demo accounts may queue more).
  */
 export async function POST(request: Request) {
   await connection();
@@ -65,6 +66,9 @@ export async function POST(request: Request) {
   if (photoPaths.length < HOST_MIN_PHOTOS || photoPaths.length > HOST_MAX_PHOTOS) {
     return json({ error: RPC_ERRORS.photo_count.message }, 400);
   }
+  const labels = Array.isArray(record.photo_labels)
+    ? record.photo_labels.map((l) => (typeof l === "string" ? l.slice(0, 80) : ""))
+    : null;
   const name =
     typeof record.name === "string" && record.name.trim()
       ? record.name.trim().slice(0, MAX_HOST_NAME)
@@ -75,6 +79,7 @@ export async function POST(request: Request) {
     p_listing_url: listingUrl,
     p_photo_paths: photoPaths,
     p_name: name,
+    p_photo_labels: labels && labels.length === photoPaths.length ? labels : null,
   });
 
   if (error) {

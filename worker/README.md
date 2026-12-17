@@ -22,6 +22,21 @@ Runs in GitHub Actions: `.github/workflows/render.yml`.
 
 A daily cap (`MAX_FILMS_PER_DAY`, default 10) stops runaway spend.
 
+## Shot plan (the cinematic brief)
+
+Every film follows the brief: a smooth exterior establishing shot, the main living spaces in natural
+light, close-ups of cozy details, standout amenities and outdoor seating, then a golden-hour hero shot
+of the property and the closing card "Your next getaway starts here." Slow, fluid camera moves and
+realistic lighting throughout (`worker/cinematic.mjs`, `worker/prompts.mjs`).
+
+- With `AI_GATEWAY_API_KEY`, a vision model plans the shots from the photos and room captions.
+- Without it, `cinematicPlan` uses the room captions imported from Airbnb (or, for uploads,
+  treats the first photo as the exterior). The hero may reuse the opening exterior, relit at golden hour.
+- Preview: 4 shots (establishing, best interior, cozy detail, golden-hour hero).
+- 1080p film: up to 12 shots in arrival-then-stay order.
+- Guardrails stop the model inventing people, objects or changes to the property. Staged
+  actions (someone pouring coffee) are deliberately not generated.
+
 ## Free mode (no AI spend)
 
 With no `AI_GATEWAY_API_KEY` and no `KIE_API_KEY` secret, or with the Actions variable `VIDEO_MODEL` set to `none`,
