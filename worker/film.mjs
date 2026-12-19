@@ -63,6 +63,27 @@ function verticalPan(index, seconds = CLIP_SECONDS) {
   );
 }
 
+// Vertical 9:16 cut for TikTok, Reels and Shorts.
+const VW = 1080;
+const VH = 1920;
+const coverFor = (vertical) =>
+  vertical ? `scale=${VW}:${VH}:force_original_aspect_ratio=increase,crop=${VW}:${VH}` : COVER;
+
+/**
+ * Reframes a landscape clip to 9:16 with a slow pan across the middle of the frame,
+ * so the room still reads instead of a static centre crop. Odd shots pan left to right,
+ * even shots right to left.
+ */
+function verticalPan(index) {
+  const from = index % 2 === 0 ? 0.3 : 0.7;
+  const by = index % 2 === 0 ? 0.4 : -0.4;
+  return (
+    // Cover 1080x1920 without distortion (whichever side binds), then pan the crop.
+    `scale=w='max(${VW},iw*${VH}/ih)':h='max(${VH},ih*${VW}/iw)',setsar=1,` +
+    `crop=${VW}:${VH}:x='(iw-ow)*(${from}+(${by})*min(t/${CLIP_SECONDS},1))':y='(ih-oh)/2'`
+  );
+}
+
 /** Photo-motion fallback when the AI clip fails: a slow Ken Burns move on the photo. */
 export async function photoMotionClip(photo, out, index) {
   const frames = Math.round(5 * FPS);
