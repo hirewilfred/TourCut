@@ -48,13 +48,34 @@ The shot plan records `photo-motion (free mode)` so free films are easy to spot.
 Other AI Gateway video models work by setting `VIDEO_MODEL`, e.g.
 `spacexai/grok-imagine-video-1.5-lite` (untested here).
 
-## kie.ai clips (Wan 3.0 / "HappyWan", 1080p)
+## kie.ai walkthrough tours (Muse Video 2.0, default)
 
-With the `KIE_API_KEY` secret set, every clip is made on kie.ai instead of the AI Gateway.
-The default model is `wan/3-0-video`, 16:9, 5 s, with no audio.
-Free previews are always made at `720P`. Paid films use `KIE_RESOLUTION` (default `1080P`).
-Override with the Actions variables `KIE_VIDEO_MODEL` and `KIE_RESOLUTION`
-(for example `kling-2.6/image-to-video`, which has no resolution setting).
+With the `KIE_API_KEY` secret set, films are made on kie.ai with `muse/video-2-0`.
+The film is one continuous steadicam walkthrough, not separate clips:
+
+- The script is in `walkthrough.mjs`. Photos are put in tour order: arrive outside,
+  living, kitchen, dining, bedroom, bathroom, outdoor and view, ending on a
+  golden-hour hero shot of the exterior.
+- The **preview** is one 16 s part covering 4 stops.
+- The **full film** is made of parts of 2 stops (5 s each), with up to 6 parts.
+  Each part continues the previous one through `previous_video`, so there are no
+  cuts. Joins use a 0.25 s blend.
+- If a part fails, it is retried and then restarted from its first photo. If it
+  still fails, those photos fall back to photo-motion clips.
+- Muse only renders at 720p. Paid films are upscaled to 1080p with lanczos.
+  Muse's own audio is dropped: previews are silent, and paid films get the music add-on.
+- Cost is 6 credits per second, so a preview is about 96 credits and a 60 s film about 360.
+  A part takes about 2–4 minutes, and parts are made one after another.
+
+Print a script without spending credits:
+
+```
+node render.mjs --script "Exterior,Living room,Kitchen,Bedroom,Deck" [preview]
+```
+
+Set the Actions variable `KIE_VIDEO_MODEL=wan/3-0-video` to go back to native 1080P,
+one Wan 3.0 clip per photo (16:9, 5 s, no audio). `KIE_RESOLUTION` (default `1080P`)
+applies to Wan only.
 
 ## Preview vs paid output
 

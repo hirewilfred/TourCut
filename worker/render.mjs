@@ -22,6 +22,7 @@ import { pathToFileURL } from "node:url";
 import { ENHANCE_MODEL, aiEnhance, ffmpegEnhance, zipFiles } from "./enhance.mjs";
 import { addMusic, assembleFilm, photoMotionClip } from "./film.mjs";
 import { cinematicPlan } from "./cinematic.mjs";
+import { WALKTHROUGH_MODEL, museInput, startFresh, walkthroughScript } from "./walkthrough.mjs";
 import { PLANNER_SYSTEM, SHOT_GUARDRAILS, plannerUserText } from "./prompts.mjs";
 
 const SUPABASE_URL = process.env.SUPABASE_URL || "https://bmwlwrondakkgyppppox.supabase.co";
@@ -34,13 +35,16 @@ const VIDEO_MODEL = process.env.VIDEO_MODEL || "klingai/kling-v2.6-i2v";
 // KIE_RESOLUTION (default 1080P); free previews always use PREVIEW_RESOLUTION (720P).
 // Also supported: KIE_VIDEO_MODEL=kling-2.6/image-to-video.
 const KIE_API_KEY = process.env.KIE_API_KEY?.trim() || "";
-const KIE_VIDEO_MODEL = process.env.KIE_VIDEO_MODEL || "wan/3-0-video";
+// Default: Muse Video 2.0 walkthrough tours (walkthrough.mjs). "wan/3-0-video" switches back
+// to one Wan clip per photo (1080P for paid films).
+const KIE_VIDEO_MODEL = process.env.KIE_VIDEO_MODEL || WALKTHROUGH_MODEL;
 const KIE_RESOLUTION = process.env.KIE_RESOLUTION || "1080P";
 const PREVIEW_RESOLUTION = "720P";
 const FREE_MODE =
   ["none", "free", "photo-motion"].includes(VIDEO_MODEL.toLowerCase()) ||
   (!process.env.AI_GATEWAY_API_KEY && !KIE_API_KEY);
 const CLIP_ENGINE = FREE_MODE ? "photo-motion (free mode)" : KIE_API_KEY ? `kie.ai ${KIE_VIDEO_MODEL}` : VIDEO_MODEL;
+const WALKTHROUGH = !FREE_MODE && Boolean(KIE_API_KEY) && KIE_VIDEO_MODEL === WALKTHROUGH_MODEL;
 const PLANNER_MODEL = process.env.PLANNER_MODEL || "google/gemini-2.5-flash";
 const MAX_FILMS_PER_DAY = Number(process.env.MAX_FILMS_PER_DAY || 10);
 const MAX_JOBS_PER_RUN = Number(process.env.MAX_JOBS_PER_RUN || 3);
@@ -172,6 +176,68 @@ async function kieClip(imageUrl, prompt, tier, out) {
     }
   }
   throw new Error("kie.ai task timed out after 12 minutes");
+}
+
+/** One Muse walkthrough segment; returns the result URL so the next segment can continue it. */
+async function museSegment(input, out) {
+  const { taskId } = await kieRequest("/api/v1/jobs/createTask", {
+    method: "POST",
+    body: JSON.stringify({ model: WALKTHROUGH_MODEL, input }),
+  });
+  const deadline = Date.now() + 15 * 60 * 1000;
+  while (Date.now() < deadline) {
+    await sleep(10_000);
+    const task = await kieRequest(`/api/v1/jobs/recordInfo?taskId=${encodeURIComponent(taskId)}`);
+    if (task.state === "fail") throw new Error(`Muse task failed: ${task.failMsg || task.failCode || "unknown"}`);
+    if (task.state === "success") {
+      const result = typeof task.resultJson === "string" ? JSON.parse(task.resultJson || "{}") : task.resultJson || {};
+      const url = result.resultUrls?.[0];
+      if (!url) throw new Error("Muse returned no video URL");
+      const video = await fetch(url, { signal: AbortSignal.timeout(180_000) });
+      if (!video.ok) throw new Error(`Muse video download failed: ${video.status}`);
+      await writeFile(out, Buffer.from(await video.arrayBuffer()));
+      return url;
+    }
+  }
+  throw new Error("Muse task timed out after 15 minutes");
+}
+
+/**
+ * Films the walkthrough script segment by segment. Each segment continues the previous
+ * one's video, so the camera never cuts. A failed segment is retried once, then restarted
+ * on its own first photo; if that fails too, its photos fall back to photo motion.
+ */
+async function makeWalkthrough({ script, photoFiles, photoUrls, dir, beforeSegment, onSegmentDone }) {
+  const clips = [];
+  let previousUrl = null;
+  for (const [n, planned] of script.entries()) {
+    await beforeSegment(); // throws when the host cancelled: no new paid segments start
+    const out = path.join(dir, `segment-${String(n).padStart(2, "0")}.mp4`);
+    const attempts = previousUrl && planned.continues ? [planned, planned, startFresh(planned)] : [startFresh(planned), startFresh(planned)];
+    let done = false;
+    for (const [a, segment] of attempts.entries()) {
+      try {
+        previousUrl = await museSegment(museInput(segment, photoUrls, segment.continues ? previousUrl : null), out);
+        log(`segment ${n + 1}/${script.length} (${segment.stops.join(" + ")}): Muse ok${a ? ` on attempt ${a + 1}` : ""}`);
+        clips.push({ file: out, engine: CLIP_ENGINE, segment: n });
+        done = true;
+        break;
+      } catch (error) {
+        log(`segment ${n + 1}/${script.length}: attempt ${a + 1} failed (${error.message})`);
+        if (/credit|insufficient|402/i.test(error.message)) break; // retrying won't help
+      }
+    }
+    if (!done) {
+      previousUrl = null; // the next segment starts fresh on its own photo
+      for (const [k, photo] of planned.photos.entries()) {
+        const file = path.join(dir, `segment-${String(n).padStart(2, "0")}-${k}.mp4`);
+        await photoMotionClip(photoFiles[photo], file, n + k);
+        clips.push({ file, engine: "photo-motion", segment: n });
+      }
+    }
+    await onSegmentDone(n + 1, script.length);
+  }
+  return clips;
 }
 
 async function aiClip(imageUrl, prompt, tier, out) {
@@ -444,6 +510,7 @@ async function processAddon(db, job, dir) {
     await setProgress(db, job.id, "Reframing for TikTok and Reels", 30);
     const { film, thumbnail, duration } = await assembleFilm({
       clips, heroPhoto: hero, closingText: parent.closing_text, preview: false, dir, vertical: true, music,
+      walkthrough: parent.shot_plan?.planner === "walkthrough script",
     });
 
     await stopIfCancelled(db, job.id);
@@ -530,19 +597,38 @@ async function processJob(db, job) {
 
     await stopIfCancelled(db, job.id);
     await setProgress(db, job.id, "Planning your shots", 10);
-    const { shots, planner } = await planShots(job, photoUrls);
-    log(`job ${job.id}: ${shots.length} shots planned by ${planner}`);
-    await setProgress(db, job.id, `Filming shot 1 of ${shots.length}`, 15);
-    const clips = await makeClips({
-      shots, photoFiles, photoUrls, tier: job.tier, dir, useAi: !FREE_MODE,
-      beforeClip: () => stopIfCancelled(db, job.id),
-      onClipDone: (done, total) =>
-        setProgress(
-          db, job.id,
-          done < total ? `Filming shot ${done + 1} of ${total}` : "Editing your film",
-          15 + (65 * done) / total,
-        ),
-    });
+    let shots;
+    let planner;
+    let clips;
+    let script = null;
+    if (WALKTHROUGH) {
+      script = walkthroughScript(job.photo_labels, photoFiles.length, job.tier, { closingText: job.closing_text });
+      planner = "walkthrough script";
+      // One "shot" per stop keeps the studio view and the hero photo lookup working.
+      shots = script.flatMap((seg) => seg.photos.map((photo, k) => ({ photo, room: seg.stops[k], prompt: seg.prompt })));
+      log(`job ${job.id}: walkthrough of ${shots.length} stops in ${script.length} Muse segment(s)`);
+      await setProgress(db, job.id, `Filming part 1 of ${script.length}`, 15);
+      clips = await makeWalkthrough({
+        script, photoFiles, photoUrls, dir,
+        beforeSegment: () => stopIfCancelled(db, job.id),
+        onSegmentDone: (done, total) =>
+          setProgress(db, job.id, done < total ? `Filming part ${done + 1} of ${total}` : "Editing your film", 15 + (65 * done) / total),
+      });
+    } else {
+      ({ shots, planner } = await planShots(job, photoUrls));
+      log(`job ${job.id}: ${shots.length} shots planned by ${planner}`);
+      await setProgress(db, job.id, `Filming shot 1 of ${shots.length}`, 15);
+      clips = await makeClips({
+        shots, photoFiles, photoUrls, tier: job.tier, dir, useAi: !FREE_MODE,
+        beforeClip: () => stopIfCancelled(db, job.id),
+        onClipDone: (done, total) =>
+          setProgress(
+            db, job.id,
+            done < total ? `Filming shot ${done + 1} of ${total}` : "Editing your film",
+            15 + (65 * done) / total,
+          ),
+      });
+    }
     if (!FREE_MODE && clips.every((c) => c.engine === "photo-motion")) {
       throw new Error(
         KIE_API_KEY
@@ -561,6 +647,7 @@ async function processJob(db, job) {
       closingText: job.closing_text,
       preview: job.tier === "preview",
       dir,
+      walkthrough: WALKTHROUGH,
     });
 
     await stopIfCancelled(db, job.id);
@@ -599,7 +686,16 @@ async function processJob(db, job) {
       duration_seconds: Math.round(duration * 10) / 10,
       completed_at: new Date().toISOString(),
       error_message: null,
-      shot_plan: { planner, video_model: CLIP_ENGINE, shots: shots.map((s, i) => ({ ...s, engine: clips[i].engine })) },
+      shot_plan: script
+        ? {
+            planner,
+            video_model: CLIP_ENGINE,
+            segments: script.map((seg, n) => ({
+              ...seg,
+              engine: clips.filter((c) => c.segment === n).map((c) => c.engine)[0] ?? "none",
+            })),
+          }
+        : { planner, video_model: CLIP_ENGINE, shots: shots.map((s, i) => ({ ...s, engine: clips[i].engine })) },
     });
     log(`job ${job.id}: ready (${duration.toFixed(1)} s)`);
   } catch (error) {
@@ -646,6 +742,21 @@ async function localEnhance(photosDir, outDir, useAi) {
 
 async function main() {
   const args = process.argv.slice(2);
+  if (args[0] === "--script") {
+    // Prints the kie.ai walkthrough script for comma-separated room labels, e.g.
+    // node render.mjs --script "Exterior,Living room,Kitchen,Bedroom,Hot tub" [preview]
+    const labels = String(args[1] || "").split(",").map((l) => l.trim()).filter(Boolean);
+    const tier = args[2] === "preview" ? "preview" : "full";
+    const script = walkthroughScript(labels, labels.length, tier, { closingText: "Your next getaway starts here." });
+    for (const [n, seg] of script.entries()) {
+      console.log(`\n=== Part ${n + 1} of ${script.length} · ${seg.duration} s · ${seg.continues ? "continues the previous video" : "starts on @Image1"}`);
+      console.log(`Photos: ${seg.photos.map((i, k) => `@Image${k + 1} = ${labels[i]}`).join(", ")}\n`);
+      console.log(seg.prompt);
+    }
+    const seconds = script.reduce((a, s) => a + s.duration, 0);
+    console.log(`\nTotal: ${seconds} s of Muse video ≈ ${seconds * 6} kie.ai credits (6 per second at 720p).`);
+    return;
+  }
   if (args[0] === "--local-enhance") {
     await localEnhance(args[1], args[2], args[3] === "ai");
     return;
@@ -664,7 +775,7 @@ async function main() {
   log("done");
 }
 
-export { processJob, processAddon };
+export { makeWalkthrough, processJob, processAddon };
 
 // Run only as a script (tests import processJob without starting the queue).
 if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {

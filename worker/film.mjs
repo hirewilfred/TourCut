@@ -39,7 +39,29 @@ export async function probeDuration(file) {
   return Number.parseFloat(stdout.trim());
 }
 
-const COVER = `scale=${W}:${H}:force_original_aspect_ratio=increase,crop=${W}:${H}`;
+// Lanczos: Muse Video 2.0 clips are 720p and are upscaled to the 1080p master.
+const COVER = `scale=${W}:${H}:force_original_aspect_ratio=increase:flags=lanczos,crop=${W}:${H}`;
+
+// Vertical 9:16 cut for TikTok, Reels and Shorts.
+const VW = 1080;
+const VH = 1920;
+const coverFor = (vertical) =>
+  vertical ? `scale=${VW}:${VH}:force_original_aspect_ratio=increase,crop=${VW}:${VH}` : COVER;
+
+/**
+ * Reframes a landscape clip to 9:16 with a slow pan across the middle of the frame,
+ * so the room still reads instead of a static centre crop. Odd shots pan left to right,
+ * even shots right to left.
+ */
+function verticalPan(index, seconds = CLIP_SECONDS) {
+  const from = index % 2 === 0 ? 0.3 : 0.7;
+  const by = index % 2 === 0 ? 0.4 : -0.4;
+  return (
+    // Cover 1080x1920 without distortion (whichever side binds), then pan the crop.
+    `scale=w='max(${VW},iw*${VH}/ih)':h='max(${VH},ih*${VW}/iw)',setsar=1,` +
+    `crop=${VW}:${VH}:x='(iw-ow)*(${from}+(${by})*min(t/${seconds.toFixed(2)},1))':y='(ih-oh)/2'`
+  );
+}
 
 // Vertical 9:16 cut for TikTok, Reels and Shorts.
 const VW = 1080;
@@ -80,10 +102,15 @@ export async function photoMotionClip(photo, out, index) {
   ]);
 }
 
-async function normalise(clip, out, { vertical = false, index = 0 } = {}) {
-  const frame = vertical ? verticalPan(index) : COVER;
+/**
+ * Scales a clip to the film frame. trim: seconds to keep (short AI clips lose their soft
+ * tail); null keeps the whole clip (walkthrough segments run 10 s or more).
+ */
+async function normalise(clip, out, { vertical = false, index = 0, trim = CLIP_SECONDS } = {}) {
+  const seconds = trim ?? Math.max(1, (await probeDuration(clip)) - 0.1);
+  const frame = vertical ? verticalPan(index, seconds) : COVER;
   await ffmpeg([
-    "-i", clip, "-t", String(CLIP_SECONDS), "-an",
+    "-i", clip, "-t", seconds.toFixed(3), "-an",
     "-vf", `${frame},fps=${FPS},eq=contrast=1.04:saturation=1.06,format=yuv420p,setsar=1`,
     "-c:v", "libx264", "-preset", "fast", "-crf", "18", out,
   ]);
@@ -169,16 +196,21 @@ function findMusic() {
 /**
  * Builds the finished film.
  * vertical: 1080x1920 cut for TikTok/Reels. music: an explicit track (paid films only).
+ * walkthrough: clips are continuous Muse segments: keep their full length and join them
+ * with a short dissolve instead of the 0.6 s crossfade between separate shots.
  * @param {{clips: string[], heroPhoto: string, closingText: string, preview: boolean, dir: string,
  *          vertical?: boolean, music?: string | null}} opts
  * @returns {Promise<{film: string, thumbnail: string, duration: number}>}
  */
-export async function assembleFilm({ clips, heroPhoto, closingText, preview, dir, vertical = false, music: track = null }) {
+export async function assembleFilm({
+  clips, heroPhoto, closingText, preview, dir, vertical = false, music: track = null, walkthrough = false,
+}) {
+  const fade = walkthrough ? 0.25 : FADE;
   if (clips.length === 0) throw new Error("No clips to assemble.");
   const parts = [];
   for (const [i, clip] of clips.entries()) {
     const out = path.join(dir, `norm-${vertical ? "v" : ""}${String(i).padStart(2, "0")}.mp4`);
-    await normalise(clip, out, { vertical, index: i });
+    await normalise(clip, out, { vertical, index: i, trim: walkthrough ? null : CLIP_SECONDS });
     parts.push(out);
   }
   parts.push(await endCard(heroPhoto, closingText, preview, dir, vertical));
@@ -188,15 +220,18 @@ export async function assembleFilm({ clips, heroPhoto, closingText, preview, dir
   const inputs = parts.flatMap((p) => ["-i", p]);
   const chain = [];
   let label = "[0:v]";
-  let offset = durations[0] - FADE;
+  // Seam i joins part i-1 and part i. The last seam leads into the closing card.
+  const seam = (i) => (i === parts.length - 1 ? FADE : fade);
+  let offset = durations[0] - seam(1);
   for (let i = 1; i < parts.length; i += 1) {
     const out = i === parts.length - 1 ? "[cut]" : `[x${i}]`;
-    chain.push(`${label}[${i}:v]xfade=transition=fade:duration=${FADE}:offset=${offset.toFixed(3)}${out}`);
+    chain.push(`${label}[${i}:v]xfade=transition=fade:duration=${seam(i)}:offset=${offset.toFixed(3)}${out}`);
     label = out;
-    offset += durations[i] - FADE;
+    if (i + 1 < parts.length) offset += durations[i] - seam(i + 1);
   }
   if (parts.length === 1) chain.push("[0:v]null[cut]");
-  const total = durations.reduce((a, b) => a + b, 0) - FADE * (parts.length - 1);
+  let total = durations[0];
+  for (let i = 1; i < parts.length; i += 1) total += durations[i] - seam(i);
 
   // Previews: a full-frame watermark (tiled diagonal logos + "PREVIEW") on every frame,
   // delivered at 720p with no audio. Paid films stay 1080p with music.
