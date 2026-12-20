@@ -1,0 +1,28 @@
+name: Check
+
+# Catches broken code before it reaches main: the web app type-checks and lints,
+# and every worker module must at least parse (a syntax error there stops all renders).
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - name: Type-check
+        run: npx tsc --noEmit
+      - name: Lint
+        run: npx eslint .
+      - name: Worker syntax
+        run: for f in worker/*.mjs; do node --check "$f"; done
