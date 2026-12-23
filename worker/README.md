@@ -39,7 +39,7 @@ realistic lighting throughout (`worker/cinematic.mjs`, `worker/prompts.mjs`).
 
 ## Free mode (no AI spend)
 
-With no `AI_GATEWAY_API_KEY` and no `KIE_API_KEY` secret, or with the Actions variable `VIDEO_MODEL` set to `none`,
+With no Higgsfield, `AI_GATEWAY_API_KEY` or `KIE_API_KEY` secret, or with the Actions variable `VIDEO_MODEL` set to `none`,
 the worker makes no paid AI calls: shots are slow pan-and-zoom moves on the photos (ffmpeg),
 with the same edit, closing card and preview watermark. Use it to test the full flow at no cost.
 Add the key (and remove `VIDEO_MODEL=none`) to switch back to AI camera motion.
@@ -48,7 +48,22 @@ The shot plan records `photo-motion (free mode)` so free films are easy to spot.
 Other AI Gateway video models work by setting `VIDEO_MODEL`, e.g.
 `spacexai/grok-imagine-video-1.5-lite` (untested here).
 
-## kie.ai walkthrough tours (Muse Video 2.0, default)
+## Higgsfield (Muse 2.0, first choice)
+
+With the secrets `HF_API_KEY_ID` and `HF_API_KEY_SECRET` set (from console.higgsfield.ai), `higgsfield.mjs` handles:
+
+- **Films:** Muse Video 2.0 walkthroughs, using the script described below. The first part is
+  `reference-to-video`; later parts use `extend`, so the camera never cuts.
+- **Enhance photos:** Muse Image 2.0 `edit` at 2K, with the same honesty prompt and framing check.
+
+kie.ai is then used only for the music add-on, so keep `KIE_API_KEY`. There is no silent switch back
+to kie.ai: a part that keeps failing becomes photo motion, and a job where every AI call fails is
+marked `failed`. Remove the two secrets to go back to kie.ai.
+
+List prices (December 2026): US$0.08 per second from photos, US$0.16 per second when extending, US$0.01 per
+photo. A 16 s preview is about US$1.28, a 12-stop, 60 s film about US$8.80 (before retries).
+
+## kie.ai walkthrough tours (used when there is no Higgsfield key)
 
 With the `KIE_API_KEY` secret set, films are made on kie.ai with `muse/video-2-0`.
 The film is one continuous steadicam walkthrough, not separate clips:
@@ -105,7 +120,8 @@ The shot planner costs a fraction of a cent per film.
 GitHub → repo **Settings → Secrets and variables → Actions → Secrets**:
 
 - `AI_GATEWAY_API_KEY`: Vercel dashboard → AI Gateway → API Keys. AI Gateway needs credit.
-- `KIE_API_KEY` (optional, replaces the gateway for clips): kie.ai → API Key.
+- `HF_API_KEY_ID` and `HF_API_KEY_SECRET`: console.higgsfield.ai → API keys. The API balance needs funds.
+- `KIE_API_KEY` (music add-on; also clips when there is no Higgsfield key): kie.ai → API Key.
 - `SUPABASE_SERVICE_ROLE_KEY`: Supabase → Project Settings → API keys (service role / secret key).
 
 Optional **Variables**: `VIDEO_MODEL`, `KIE_VIDEO_MODEL`, `KIE_RESOLUTION`, `PLANNER_MODEL`, `MAX_FILMS_PER_DAY`, `SUPABASE_URL`.

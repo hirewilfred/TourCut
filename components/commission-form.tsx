@@ -234,8 +234,8 @@ export function CommissionForm({ onQueued }: CommissionFormProps) {
       </h1>
       <p className="mt-3 max-w-md text-sm leading-6 text-mist/80">
         Add the listing and its photos. Choose a film, and the render worker
-        plans the shots and animates each photo with Kling. Choose Enhance
-        photos to get retouched stills back instead.
+        turns them into one continuous walkthrough. Choose Enhance photos to
+        get retouched stills back instead.
       </p>
 
       <label className="mt-8 block">

@@ -1,15 +1,18 @@
 // "Enhance photos" jobs: retouch each listing photo, no film.
-// AI retouch through Vercel AI Gateway (Nano Banana), with an ffmpeg
+// AI retouch with Muse Image 2.0 on Higgsfield when its key is set, otherwise
+// through Vercel AI Gateway (Nano Banana), with an ffmpeg
 // colour/sharpen pass as the fallback so a job never comes back empty.
 
 import { generateText } from "ai";
 import { execFile } from "node:child_process";
 import { readFile, writeFile } from "node:fs/promises";
 import { promisify } from "node:util";
+import { HIGGSFIELD_IMAGE, HIGGSFIELD_ON, higgsfieldRetouch } from "./higgsfield.mjs";
 
 const run = promisify(execFile);
 
-export const ENHANCE_MODEL = process.env.ENHANCE_MODEL || "google/gemini-2.5-flash-image";
+const GATEWAY_MODEL = process.env.ENHANCE_MODEL || "google/gemini-2.5-flash-image";
+export const ENHANCE_MODEL = HIGGSFIELD_ON ? `higgsfield ${HIGGSFIELD_IMAGE}` : GATEWAY_MODEL;
 
 export const ENHANCE_PROMPT = `You are a professional real-estate photo retoucher. Edit this listing photo and return ONE image.
 Do:
@@ -43,11 +46,31 @@ export async function ffmpegEnhance(input, output) {
 }
 
 /** AI retouch. Throws if the model returns nothing or reframes the photo. */
-export async function aiEnhance(input, output, notes) {
-  const mediaType = /\.png$/i.test(input) ? "image/png" : "image/jpeg";
+export async function aiEnhance(input, output, notes, photoUrl) {
   const text = notes?.trim() ? `${ENHANCE_PROMPT}\nHost notes: ${notes.trim().slice(0, 400)}` : ENHANCE_PROMPT;
+  const a = await dimensions(input);
+  let raw;
+  if (HIGGSFIELD_ON) {
+    if (!photoUrl) throw new Error("Higgsfield needs a photo URL");
+    raw = output.replace(/\.jpg$/, ".raw.img");
+    await higgsfieldRetouch(photoUrl, text, a, raw);
+  } else {
+    raw = await gatewayRetouch(input, output, text);
+  }
+
+  // Guard against a reframed or cropped result: aspect ratio must match.
+  const b = await dimensions(raw);
+  if (Math.abs(a.w / a.h - b.w / b.h) > 0.04) {
+    throw new Error(`the image model changed the framing (${a.w}x${a.h} → ${b.w}x${b.h})`);
+  }
+  // Normalise to a high-quality JPEG.
+  await run("ffmpeg", ["-y", "-loglevel", "error", "-i", raw, "-q:v", "2", output]);
+}
+
+async function gatewayRetouch(input, output, text) {
+  const mediaType = /\.png$/i.test(input) ? "image/png" : "image/jpeg";
   const result = await generateText({
-    model: ENHANCE_MODEL,
+    model: GATEWAY_MODEL,
     maxRetries: 1,
     messages: [
       {
@@ -61,18 +84,9 @@ export async function aiEnhance(input, output, notes) {
   });
   const image = result.files?.find((f) => f.mediaType?.startsWith("image/"));
   if (!image?.uint8Array?.length) throw new Error("the image model returned no image");
-
   const raw = output.replace(/\.jpg$/, `.raw.${image.mediaType.split("/")[1] || "png"}`);
   await writeFile(raw, image.uint8Array);
-
-  // Guard against a reframed or cropped result: aspect ratio must match.
-  const a = await dimensions(input);
-  const b = await dimensions(raw);
-  if (Math.abs(a.w / a.h - b.w / b.h) > 0.04) {
-    throw new Error(`the image model changed the framing (${a.w}x${a.h} → ${b.w}x${b.h})`);
-  }
-  // Normalise to a high-quality JPEG.
-  await run("ffmpeg", ["-y", "-loglevel", "error", "-i", raw, "-q:v", "2", output]);
+  return raw;
 }
 
 /** Bundle the enhanced files into one ZIP. */
