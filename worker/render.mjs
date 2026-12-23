@@ -22,6 +22,7 @@ import { pathToFileURL } from "node:url";
 import { ENHANCE_MODEL, aiEnhance, ffmpegEnhance, zipFiles } from "./enhance.mjs";
 import { addMusic, assembleFilm, photoMotionClip } from "./film.mjs";
 import { cinematicPlan } from "./cinematic.mjs";
+import { HIGGSFIELD_ON, HIGGSFIELD_VIDEO, HiggsfieldFatalError, filmCost, higgsfieldFilm } from "./higgsfield.mjs";
 import { WALKTHROUGH_MODEL, museInput, startFresh, walkthroughScript } from "./walkthrough.mjs";
 import { PLANNER_SYSTEM, SHOT_GUARDRAILS, plannerUserText } from "./prompts.mjs";
 
@@ -30,8 +31,10 @@ const VIDEO_MODEL = process.env.VIDEO_MODEL || "klingai/kling-v2.6-i2v";
 // Free mode: no paid AI calls. Shots are slow pan-and-zoom moves on the photos
 // (ffmpeg), so the whole pipeline can be tested at no cost. On when VIDEO_MODEL is
 // "none" / "free" / "photo-motion", or automatically when there is no AI Gateway key.
+// Higgsfield (HF_API_KEY_ID + HF_API_KEY_SECRET) comes first when its key is set: films use
+// Muse Video 2.0 walkthroughs and photo jobs use Muse Image 2.0 (higgsfield.mjs).
 // kie.ai (KIE_API_KEY): image-to-video through kie.ai's task API. Used for clips
-// whenever the key is set. Default model: Wan 3.0 (Alibaba "HappyWan"). Paid films use
+// when there is no Higgsfield key, and always for the Suno music add-on. Default model: Wan 3.0 (Alibaba "HappyWan"). Paid films use
 // KIE_RESOLUTION (default 1080P); free previews always use PREVIEW_RESOLUTION (720P).
 // Also supported: KIE_VIDEO_MODEL=kling-2.6/image-to-video.
 const KIE_API_KEY = process.env.KIE_API_KEY?.trim() || "";
@@ -42,9 +45,9 @@ const KIE_RESOLUTION = process.env.KIE_RESOLUTION || "1080P";
 const PREVIEW_RESOLUTION = "720P";
 const FREE_MODE =
   ["none", "free", "photo-motion"].includes(VIDEO_MODEL.toLowerCase()) ||
-  (!process.env.AI_GATEWAY_API_KEY && !KIE_API_KEY);
-const CLIP_ENGINE = FREE_MODE ? "photo-motion (free mode)" : KIE_API_KEY ? `kie.ai ${KIE_VIDEO_MODEL}` : VIDEO_MODEL;
-const WALKTHROUGH = !FREE_MODE && Boolean(KIE_API_KEY) && KIE_VIDEO_MODEL === WALKTHROUGH_MODEL;
+  (!process.env.AI_GATEWAY_API_KEY && !KIE_API_KEY && !HIGGSFIELD_ON);
+const CLIP_ENGINE = FREE_MODE ? "photo-motion (free mode)" : HIGGSFIELD_ON ? `higgsfield ${HIGGSFIELD_VIDEO}` : KIE_API_KEY ? `kie.ai ${KIE_VIDEO_MODEL}` : VIDEO_MODEL;
+const WALKTHROUGH = !FREE_MODE && (HIGGSFIELD_ON || (Boolean(KIE_API_KEY) && KIE_VIDEO_MODEL === WALKTHROUGH_MODEL));
 const PLANNER_MODEL = process.env.PLANNER_MODEL || "google/gemini-2.5-flash";
 const MAX_FILMS_PER_DAY = Number(process.env.MAX_FILMS_PER_DAY || 10);
 const MAX_JOBS_PER_RUN = Number(process.env.MAX_JOBS_PER_RUN || 3);
@@ -217,14 +220,17 @@ async function makeWalkthrough({ script, photoFiles, photoUrls, dir, beforeSegme
     let done = false;
     for (const [a, segment] of attempts.entries()) {
       try {
-        previousUrl = await museSegment(museInput(segment, photoUrls, segment.continues ? previousUrl : null), out);
+        const from = segment.continues ? previousUrl : null;
+        previousUrl = HIGGSFIELD_ON
+          ? await higgsfieldFilm(segment, photoUrls, from, out)
+          : await museSegment(museInput(segment, photoUrls, from), out);
         log(`segment ${n + 1}/${script.length} (${segment.stops.join(" + ")}): Muse ok${a ? ` on attempt ${a + 1}` : ""}`);
         clips.push({ file: out, engine: CLIP_ENGINE, segment: n });
         done = true;
         break;
       } catch (error) {
         log(`segment ${n + 1}/${script.length}: attempt ${a + 1} failed (${error.message})`);
-        if (/credit|insufficient|402/i.test(error.message)) break; // retrying won't help
+        if (error instanceof HiggsfieldFatalError || /credit|insufficient|402/i.test(error.message)) break; // retrying won't help
       }
     }
     if (!done) {
@@ -393,12 +399,12 @@ async function stopIfCancelled(db, id) {
 
 // ── Enhance-photos jobs ──────────────────────────────────────────────────────
 
-async function enhanceAll(photoFiles, dir, notes, useAi) {
+async function enhanceAll(photoFiles, dir, notes, useAi, photoUrls = []) {
   return mapLimit(photoFiles, CLIP_CONCURRENCY, async (file, i) => {
     const out = path.join(dir, `tourcut-enhanced-${String(i + 1).padStart(2, "0")}.jpg`);
     if (useAi) {
       try {
-        await aiEnhance(file, out, notes);
+        await aiEnhance(file, out, notes, photoUrls[i]);
         log(`photo ${i + 1}/${photoFiles.length}: AI enhance ok`);
         return { file: out, engine: ENHANCE_MODEL };
       } catch (error) {
@@ -410,11 +416,11 @@ async function enhanceAll(photoFiles, dir, notes, useAi) {
   });
 }
 
-async function processPhotosJob(db, job, photoFiles, dir) {
-  const gatewayAi = !FREE_MODE && Boolean(process.env.AI_GATEWAY_API_KEY);
-  const results = await enhanceAll(photoFiles, dir, job.notes, gatewayAi);
-  if (gatewayAi && results.every((r) => r.engine === "ffmpeg")) {
-    throw new Error("Every AI enhance failed. Check the AI Gateway key and credit balance.");
+async function processPhotosJob(db, job, photoFiles, photoUrls, dir) {
+  const useAi = !FREE_MODE && (HIGGSFIELD_ON || Boolean(process.env.AI_GATEWAY_API_KEY));
+  const results = await enhanceAll(photoFiles, dir, job.notes, useAi, photoUrls);
+  if (useAi && results.every((r) => r.engine === "ffmpeg")) {
+    throw new Error(`Every AI enhance failed. Check the ${HIGGSFIELD_ON ? "Higgsfield API" : "AI Gateway"} key and balance.`);
   }
   const store = db.storage.from(VIDEO_BUCKET);
   const stamp = Date.now();
@@ -584,14 +590,14 @@ async function processJob(db, job) {
       const file = path.join(dir, `photo-${String(i).padStart(2, "0")}${path.extname(p)}`);
       await writeFile(file, Buffer.from(await data.arrayBuffer()));
       photoFiles.push(file);
-      const { data: signed, error: signError } = await db.storage.from(PHOTO_BUCKET).createSignedUrl(p, 60 * 60);
+      const { data: signed, error: signError } = await db.storage.from(PHOTO_BUCKET).createSignedUrl(p, 2 * 60 * 60); // outlasts the 90-minute run
       if (signError) throw new Error(`photo ${i + 1} signing failed: ${signError.message}`);
       photoUrls.push(signed.signedUrl);
     }
 
     if (job.tier === "photos") {
       await setProgress(db, job.id, "Retouching your photos", 20);
-      await processPhotosJob(db, job, photoFiles, dir);
+      await processPhotosJob(db, job, photoFiles, photoUrls, dir);
       return;
     }
 
@@ -631,7 +637,9 @@ async function processJob(db, job) {
     }
     if (!FREE_MODE && clips.every((c) => c.engine === "photo-motion")) {
       throw new Error(
-        KIE_API_KEY
+        HIGGSFIELD_ON
+          ? "Every AI clip failed. Check the Higgsfield API key and balance (console.higgsfield.ai)."
+          : KIE_API_KEY
           ? "Every AI clip failed. Check the kie.ai credit balance (kie.ai → Billing) and key."
           : "Every AI clip failed. Check the AI Gateway key and credit balance.",
       );
@@ -743,7 +751,7 @@ async function localEnhance(photosDir, outDir, useAi) {
 async function main() {
   const args = process.argv.slice(2);
   if (args[0] === "--script") {
-    // Prints the kie.ai walkthrough script for comma-separated room labels, e.g.
+    // Prints the walkthrough script for comma-separated room labels, e.g.
     // node render.mjs --script "Exterior,Living room,Kitchen,Bedroom,Hot tub" [preview]
     const labels = String(args[1] || "").split(",").map((l) => l.trim()).filter(Boolean);
     const tier = args[2] === "preview" ? "preview" : "full";
@@ -754,7 +762,7 @@ async function main() {
       console.log(seg.prompt);
     }
     const seconds = script.reduce((a, s) => a + s.duration, 0);
-    console.log(`\nTotal: ${seconds} s of Muse video ≈ ${seconds * 6} kie.ai credits (6 per second at 720p).`);
+    console.log(`\nTotal: ${seconds} s of Muse video ≈ US$${filmCost(script).toFixed(2)} on Higgsfield (list price) or ${seconds * 6} kie.ai credits.`);
     return;
   }
   if (args[0] === "--local-enhance") {

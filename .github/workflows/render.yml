@@ -48,6 +48,8 @@ jobs:
       - name: Render queued films
         env:
           AI_GATEWAY_API_KEY: ${{ secrets.AI_GATEWAY_API_KEY }}
+          HF_API_KEY_ID: ${{ secrets.HF_API_KEY_ID }}
+          HF_API_KEY_SECRET: ${{ secrets.HF_API_KEY_SECRET }}
           KIE_API_KEY: ${{ secrets.KIE_API_KEY }}
           KIE_VIDEO_MODEL: ${{ vars.KIE_VIDEO_MODEL }}
           KIE_RESOLUTION: ${{ vars.KIE_RESOLUTION }}
