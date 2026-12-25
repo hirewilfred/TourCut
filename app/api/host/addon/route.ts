@@ -1,6 +1,5 @@
 import { connection } from "next/server";
 import { json, requestOrigin } from "@/lib/http";
-import { triggerRender } from "@/lib/render";
 import { createUserSupabase } from "@/lib/supabase";
 import { ADDONS, type Addon, addonPrice, stripe, stripeConfigured } from "@/lib/upgrade";
 
@@ -22,7 +21,7 @@ const ERRORS: Record<string, { status: number; message: string }> = {
 
 /**
  * Adds a vertical cut or music to one of the host's ready 1080p films.
- * Demo accounts get it straight away; everyone else gets a Stripe Checkout link.
+ * Every account goes through Stripe Checkout.
  */
 export async function POST(request: Request) {
   await connection();
@@ -45,21 +44,6 @@ export async function POST(request: Request) {
   const { data: userData } = await supabase.auth.getUser(token);
   const user = userData.user;
   if (!user) return json({ error: "Log in again to continue." }, 401);
-
-  const { data: account } = await supabase.rpc("my_account");
-  const demo = Boolean((account as { demo?: boolean }[] | null)?.[0]?.demo);
-
-  if (demo) {
-    const { data, error } = await supabase.rpc("demo_add_addon", { p_film_id: filmId, p_addon: addon });
-    if (error) {
-      const known = ERRORS[error.message];
-      if (known) return json({ error: known.message }, known.status);
-      console.error("demo_add_addon failed", error.message);
-      return json({ error: "We couldn't start that add-on. Try again in a moment." }, 500);
-    }
-    await triggerRender();
-    return json({ ok: true, mode: "demo", id: data }, 202);
-  }
 
   const { data: films, error: filmsError } = await supabase.rpc("my_films");
   if (filmsError) return json({ error: "We couldn't load your films. Try again." }, 500);

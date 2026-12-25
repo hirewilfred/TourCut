@@ -32,7 +32,7 @@ export function SiteHeader() {
             href="#get-started"
             className="inline-flex min-h-10 items-center gap-1.5 rounded-lg bg-coral px-4 text-sm font-bold text-navy-deep shadow-[inset_0_1px_0_rgba(255,255,255,0.3),inset_0_-1px_0_rgba(11,37,64,0.2),0_10px_22px_-12px_rgba(255,77,77,0.9)] transition hover:bg-coral-light"
           >
-            Get my free film <span aria-hidden="true">→</span>
+            Order my film <span aria-hidden="true">→</span>
           </a>
         </div>
       </div>
@@ -40,20 +40,20 @@ export function SiteHeader() {
   );
 }
 
-/** Bottom bar on phones, like Reel-E's sticky "Free to try" bar. */
+/** Bottom bar on phones. */
 export function MobileCtaBar() {
   return (
     <div className="fixed inset-x-0 bottom-0 z-40 border-t border-sand-deep bg-cream/95 px-4 py-3 backdrop-blur-md md:hidden">
       <div className="flex items-center justify-between gap-3">
         <div className="leading-tight">
-          <p className="text-sm font-bold text-navy">First film free</p>
-          <p className="text-xs text-slate">No card needed</p>
+          <p className="text-sm font-bold text-navy">1080p listing film</p>
+          <p className="text-xs text-slate">Pay at checkout</p>
         </div>
         <a
           href="#get-started"
           className="inline-flex min-h-11 items-center gap-1.5 rounded-lg bg-coral px-4 text-sm font-bold text-navy-deep"
         >
-          Get my free film <span aria-hidden="true">→</span>
+          Order my film <span aria-hidden="true">→</span>
         </a>
       </div>
     </div>

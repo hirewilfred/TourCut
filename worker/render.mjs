@@ -352,6 +352,7 @@ async function claimNextJob(db) {
     .from("listing_video_jobs")
     .select("id")
     .eq("status", "queued")
+    .neq("fulfilment_channel", "pivot")
     .not("photo_paths", "eq", "{}")
     .order("created_at", { ascending: true })
     .limit(1);

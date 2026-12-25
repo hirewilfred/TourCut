@@ -248,7 +248,7 @@ export function HostAuthForm({
             : "Logging in…"
           : signup
             ? withListing
-              ? "Create account & get my free film"
+              ? "Create account & order my film"
               : "Create my account"
             : "Log in"}
         <span aria-hidden="true">→</span>
@@ -261,7 +261,7 @@ export function HostAuthForm({
               Log in
             </button>
             <span className="mx-2" aria-hidden="true">·</span>
-            First film free · Watermarked preview · No card needed
+            1080p film · Pay at checkout
           </>
         ) : (
           <>

@@ -9,25 +9,24 @@ The UI follows the TourCut brand guide in [`brand/`](./brand/README.md): navy, c
 ## Routes
 
 - `/` is the public landing page for Airbnb hosts. Its form creates a host account (`/api/account/signup`) and sends the host to `/account`. The hero film and page photos come from `public/films/french-river/` (see `lib/showcase.ts`).
-- `/account` is the host area: log in, add the Airbnb link and 3 to 12 photos, request the one free preview, and watch it under "My films".
+- `/account` is the host area: log in, add the Airbnb link and photos, pay for a 1080p film or photo-enhance package, and watch it under "My films".
 - `/studio` is the studio desk (noindex, optionally gated by `STUDIO_PASSCODE`).
-- `/preview/[slug]` is the public preview page for hosts.
+- `/preview/[slug]` is the public preview page for already-rendered films. Shared links keep working.
 
-## Host accounts and free previews
+## Host accounts and paid orders
 
 - Hosts sign up with email and password (Supabase Auth). Accounts are created already confirmed by the server, so sign-up doesn't depend on Supabase's email sender.
 - Photos upload straight from the browser to the private `listing-photos` bucket under `hosts/<user id>/...`. Storage policies only let a host write into their own folder.
 - **Grab photos from my listing:** `POST /api/host/import-listing` reads the photo tour on the host's Airbnb page (photo, room name and caption), keeps up to 12 landscape photos (portrait only for outside shots) and copies them into the host's own folder. The host must tick a box confirming it is their listing and they can use the photos. Captions are saved as `photo_labels` and drive the shot order.
-- `POST /api/host/preview` calls the database function `request_free_preview`, which checks the listing link, photo ownership, **one free preview per account** (serialised with an advisory lock) and a cap of 25 free previews a day, then queues a `preview` job and starts the render worker.
-- **Demo accounts** skip the one-preview rule and unlock the 1080p film without paying. Flag an account in SQL (service role only):
-  `update auth.users set raw_app_meta_data = raw_app_meta_data || '{"tourcut_demo": true}' where email = '…';`
-- **Cancel:** hosts can cancel a queued or rendering preview (and demo accounts their 1080p film) with `cancel_film`. A preview cancelled before it starts gives the free preview back; one cancelled mid-render still counts, since clips were already paid for. The worker checks between stages and before each clip, so it stops spending, and never overwrites a cancelled film. Paid 1080p films can't be cancelled from the account page.
-- **1080p upgrade:** `POST /api/host/upgrade` on a ready preview. Demo accounts get the film straight away; everyone else goes to Stripe Checkout (`STRIPE_SECRET_KEY`, price `TOURCUT_FILM_PRICE_CENTS`, default 24900 CAD). On return, `/api/host/upgrade/confirm` verifies payment and `create_full_film` queues a `full` job from the same photos (one per preview). `/api/stripe/webhook` (`STRIPE_WEBHOOK_SECRET`, event `checkout.session.completed`) is the backstop if the host closes the tab. Paid films are 1080p, unwatermarked and downloadable from the account page.
-- **Add-ons:** on a ready 1080p film, `POST /api/host/addon {film_id, addon}` with `addon` = `vertical` (1080x1920 cut for TikTok / Reels, `TOURCUT_VERTICAL_PRICE_CENTS`, default 7900) or `music` (Suno instrumental via kie.ai, about 12 credits, `TOURCUT_MUSIC_PRICE_CENTS`, default 2900). Demo accounts get them at no charge; everyone else goes through Stripe Checkout (metadata `kind=addon`), fulfilled by `create_addon`. 1080p films save their clips (`clip_paths`), so the vertical cut costs no new video credits. Music is added to the film and its vertical cut without re-rendering.
-- **Listing sources:** previews take an Airbnb, VRBO or MLS link (`listing_source`). Photo import works for Airbnb; VRBO and most MLS sites block server requests, so those hosts upload their photos (the import tries an allowlist of MLS sites and falls back cleanly).
+- Free customer preview renders are closed. `POST /api/host/preview` returns 410 and does not queue a job. The landing page still shows the sample walkthrough film.
+- **Checkout:** `POST /api/host/order` stores the listing and photos, then opens Stripe Checkout (`STRIPE_SECRET_KEY`) for a 1080p film (`TOURCUT_FILM_PRICE_CENTS`, default 24900 CAD) or a photo-enhance package (`TOURCUT_PHOTOS_PRICE_CENTS`, default 4900 CAD). On return, `/api/host/upgrade/confirm` verifies payment and `create_paid_job` queues the job. `/api/stripe/webhook` (`STRIPE_WEBHOOK_SECRET`, event `checkout.session.completed`) is the backstop if the host closes the tab.
+- **Paid fulfilment:** when `PIVOT_WEBHOOK_URL` is set, TourCut POSTs `{ event: "paid_order", job_id, tier, listing_url, owner_email, photo_count, status }` with `Content-Type: application/json` and, if `PIVOT_WEBHOOK_SECRET` is set, `Authorization: Bearer …`. Duplicate Stripe retries do not fire a second successful handoff. A transient Pivot error is logged and the job stays queued. Those paid jobs are marked `fulfilment_channel = pivot` so the GitHub Actions worker does not claim them.
+- **Existing previews:** hosts who already have a ready preview can still pay to upgrade it with `POST /api/host/upgrade`.
+- **Add-ons:** on a ready 1080p film, `POST /api/host/addon {film_id, addon}` with `addon` = `vertical` (1080x1920 cut for TikTok / Reels, `TOURCUT_VERTICAL_PRICE_CENTS`, default 7900) or `music` (Suno instrumental via kie.ai, about 12 credits, `TOURCUT_MUSIC_PRICE_CENTS`, default 2900). Checkout uses metadata `kind=addon` and `create_addon`. 1080p films save their clips (`clip_paths`), so the vertical cut costs no new video credits. Music is added to the film and its vertical cut without re-rendering.
+- **Listing sources:** orders take an Airbnb, VRBO or MLS link (`listing_source`). Photo import works for Airbnb; VRBO and most MLS sites block server requests, so those hosts upload their photos (the import tries an allowlist of MLS sites and falls back cleanly).
 - **Accounts:** show-password toggle, "Forgot password?" (Supabase reset email to `/account/reset`), and account settings for name, default listing source and password. Cards are only ever entered at Stripe Checkout.
 - Hosts read their films through `my_films()`, which returns only host-safe columns. The jobs table has no public policies; the studio and preview pages read it with the service-role key.
-- Previews are watermarked on every frame: tiled diagonal TourCut logos plus a large "PREVIEW" mark (`worker/film.mjs`, `watermarkPlate`).
+- Apply `supabase/migrations/20261225000000_paid_orders_pivot.sql` before deploying this flow.
 
 ## Studio
 
@@ -49,12 +48,13 @@ npm run dev
 
 Environment variables are documented in `.env.example`. `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` fall back to the TourCut Supabase project when unset. The schema (table, buckets, storage policies, host functions) is in `supabase/migrations/`.
 
-`PIVOT_WEBHOOK_URL` and `PIVOT_WEBHOOK_SECRET` notify Pivot after each queued insert (`event_type: "render"`) and after each approval (`event_type: "approve_and_pitch"`). If either is missing, the row is still saved and the API returns a non-fatal notice.
+`PIVOT_WEBHOOK_URL` receives paid-order handoffs (`event: "paid_order"`). Set `PIVOT_WEBHOOK_SECRET` as well so the request includes `Authorization: Bearer …`. Approval still notifies Pivot with `event_type: "approve_and_pitch"` when both webhook variables are set. If the paid-order webhook is missing, paid jobs fall back to the GitHub Actions worker.
 
 ## Scripts
 
 ```bash
 npm run lint
 npx tsc --noEmit
+npm test
 npm run build
 ```

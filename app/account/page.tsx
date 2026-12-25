@@ -5,7 +5,7 @@ import { BrandLogo } from "@/components/brand-logo";
 
 export const metadata: Metadata = {
   title: "Your films — TourCut",
-  description: "Your TourCut account: request your free preview and watch your films.",
+  description: "Your TourCut account: order a listing film and watch your films.",
   robots: { index: false, follow: false },
 };
 

@@ -1,6 +1,5 @@
 import { connection } from "next/server";
 import { json, requestOrigin } from "@/lib/http";
-import { triggerRender } from "@/lib/render";
 import { createUserSupabase } from "@/lib/supabase";
 import { filmPrice, stripe, stripeConfigured } from "@/lib/upgrade";
 
@@ -14,7 +13,7 @@ const ERRORS: Record<string, { status: number; message: string }> = {
 
 /**
  * Starts the 1080p upgrade for one of the host's ready previews.
- * Demo accounts unlock it straight away; everyone else gets a Stripe Checkout link.
+ * Every account goes through Stripe Checkout.
  */
 export async function POST(request: Request) {
   await connection();
@@ -35,21 +34,6 @@ export async function POST(request: Request) {
   const { data: userData } = await supabase.auth.getUser(token);
   const user = userData.user;
   if (!user) return json({ error: "Log in again to continue." }, 401);
-
-  const { data: account } = await supabase.rpc("my_account");
-  const demo = Boolean((account as { demo?: boolean }[] | null)?.[0]?.demo);
-
-  if (demo) {
-    const { data, error } = await supabase.rpc("demo_unlock_full_film", { p_preview_id: previewId });
-    if (error) {
-      const known = ERRORS[error.message];
-      if (known) return json({ error: known.message }, known.status);
-      console.error("demo_unlock_full_film failed", error.message);
-      return json({ error: "We couldn't start your 1080p film. Try again in a moment." }, 500);
-    }
-    await triggerRender();
-    return json({ ok: true, mode: "demo", id: data }, 202);
-  }
 
   const { data: films, error: filmsError } = await supabase.rpc("my_films");
   if (filmsError) return json({ error: "We couldn't load your films. Try again." }, 500);
