@@ -24,5 +24,7 @@ jobs:
         run: npx tsc --noEmit
       - name: Lint
         run: npx eslint .
+      - name: Test
+        run: npm test
       - name: Worker syntax
         run: for f in worker/*.mjs; do node --check "$f"; done

@@ -33,7 +33,8 @@ type Film = {
 type Addon = "vertical" | "music";
 const ADDON_PRICES: Record<Addon, string> = { vertical: "$79 CAD", music: "$29 CAD" };
 
-type Account = { demo: boolean; can_request_preview: boolean };
+type OrderTier = "full" | "photos";
+const PHOTOS_PRICE = "$49 CAD";
 
 async function accessToken(fallback: Session): Promise<string> {
   const { data } = await browserSupabase().auth.getSession();
@@ -61,7 +62,7 @@ export function HostApp() {
       <section className={`${card} mx-auto max-w-xl`}>
         <h1 className="text-3xl font-bold tracking-tight text-white">Your TourCut account</h1>
         <p className="mt-2 text-sm leading-6 text-mist">
-          Create an account to get your free watermarked preview film, or log in to see your films.
+          Create an account to order a 1080p listing film, or log in to see your films.
         </p>
         <div className="mt-6">
           <HostAuthForm tone="dark" initialMode="login" onSignedIn={() => undefined} />
@@ -75,7 +76,6 @@ export function HostApp() {
 
 function Dashboard({ session }: { session: Session }) {
   const [films, setFilms] = useState<Film[] | null>(null);
-  const [account, setAccount] = useState<Account | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [showSettings, setShowSettings] = useState(false);
@@ -84,15 +84,13 @@ function Dashboard({ session }: { session: Session }) {
 
   const load = useCallback(async () => {
     const supabase = browserSupabase();
-    const [{ data, error }, { data: acct }] = await Promise.all([supabase.rpc("my_films"), supabase.rpc("my_account")]);
+    const { data, error } = await supabase.rpc("my_films");
     if (error) {
       setLoadError("We couldn't load your films. Refresh to try again.");
       return;
     }
     setLoadError(null);
     setFilms((data ?? []) as Film[]);
-    const row = (acct as Account[] | null)?.[0];
-    if (row) setAccount(row);
   }, []);
 
   // Back from Stripe Checkout: confirm the payment and queue the 1080p film.
@@ -103,7 +101,7 @@ function Dashboard({ session }: { session: Session }) {
     window.history.replaceState(null, "", window.location.pathname);
     if (checkout !== "success") {
       // eslint-disable-next-line react-hooks/set-state-in-effect -- one-time notice from the return URL
-      setNotice("Checkout was cancelled. Your preview is still here whenever you're ready.");
+      setNotice("Checkout was cancelled. You can order again whenever you're ready.");
       return;
     }
     const sessionId = params.get("session_id") ?? "";
@@ -117,7 +115,7 @@ function Dashboard({ session }: { session: Session }) {
       const body = (await response?.json().catch(() => null)) as { error?: string } | null;
       setNotice(
         response?.ok
-          ? "Payment received. Your 1080p film is on its way below."
+          ? "Payment received. Your order is on its way below."
           : (body?.error ?? "Payment received. We'll start your film shortly."),
       );
       await load();
@@ -136,8 +134,6 @@ function Dashboard({ session }: { session: Session }) {
     return () => window.clearInterval(timer);
   }, [active, load]);
 
-  const canRequest = account ? account.can_request_preview : !(films?.some((f) => f.tier === "preview") ?? false);
-
   return (
     <div className="grid gap-6">
       <div className="flex flex-wrap items-end justify-between gap-3">
@@ -147,11 +143,6 @@ function Dashboard({ session }: { session: Session }) {
           </h1>
           <p className="mt-1 text-sm text-fog">
             {session.user.email}
-            {account?.demo ? (
-              <span className="ml-2 rounded-full bg-amber/15 px-2 py-0.5 text-xs font-semibold text-amber">
-                Demo account
-              </span>
-            ) : null}
           </p>
         </div>
         <div className="flex gap-2">
@@ -187,13 +178,11 @@ function Dashboard({ session }: { session: Session }) {
         </p>
       ) : null}
 
-      {films !== null && canRequest ? (
-        <PreviewRequest
+      {films !== null ? (
+        <OrderRequest
           key={preferredSource(session)}
           session={session}
           firstName={firstName}
-          demo={account?.demo ?? false}
-          onQueued={load}
         />
       ) : null}
 
@@ -202,7 +191,7 @@ function Dashboard({ session }: { session: Session }) {
         {loadError ? <p role="alert" className="mt-3 text-sm text-danger">{loadError}</p> : null}
         {films === null && !loadError ? <p className="mt-3 text-sm text-fog">Loading…</p> : null}
         {films?.length === 0 ? (
-          <p className="mt-3 text-sm text-fog">No films yet. Request your free preview above.</p>
+          <p className="mt-3 text-sm text-fog">No films yet. Order a walkthrough film or photo package above.</p>
         ) : null}
         <ul className="mt-5 grid gap-5">
           {films
@@ -213,7 +202,6 @@ function Dashboard({ session }: { session: Session }) {
                 film={film}
                 addons={films.filter((f) => f.parent_job_id === film.id && (f.tier === "vertical" || f.tier === "music"))}
                 session={session}
-                demo={account?.demo ?? false}
                 onChange={load}
               />
             ))}
@@ -227,13 +215,11 @@ function FilmRow({
   film,
   addons,
   session,
-  demo,
   onChange,
 }: {
   film: Film;
   addons: Film[];
   session: Session;
-  demo: boolean;
   onChange: () => Promise<void>;
 }) {
   const vertical = addons.find((a) => a.tier === "vertical" && a.status !== "cancelled") ?? null;
@@ -260,7 +246,7 @@ function FilmRow({
     <li className="grid gap-3 border-t border-white/10 pt-5 first:border-t-0 first:pt-0">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <p className="text-sm font-semibold text-white">
-          {film.tier === "preview" ? "Free preview" : film.tier === "photos" ? "Enhanced photos" : "1080p film"}
+          {film.tier === "preview" ? "Preview" : film.tier === "photos" ? "Enhanced photos" : "1080p film"}
           {film.tier === "full" && film.has_music ? (
             <span className="ml-2 rounded-full bg-aqua/15 px-2 py-0.5 text-xs font-semibold text-aqua">♪ With music</span>
           ) : null}
@@ -274,7 +260,7 @@ function FilmRow({
       {film.status === "queued" || film.status === "processing" ? (
         <>
           <RenderStatus film={film} />
-          {film.tier === "preview" || demo ? <CancelButton film={film} demo={demo} onDone={onChange} /> : null}
+          {film.tier === "preview" ? <CancelButton film={film} onDone={onChange} /> : null}
         </>
       ) : null}
       {film.status === "failed" ? (
@@ -282,10 +268,10 @@ function FilmRow({
           <p className="text-sm leading-6 text-mist">
             Something went wrong cutting this film. Our team sees it in the studio and will rerun it for you.
           </p>
-          {demo && film.tier === "full" && film.parent_job_id ? (
-            <RetryFullFilm previewId={film.parent_job_id} session={session} onDone={onChange} />
-          ) : null}
         </div>
+      ) : null}
+      {film.status === "ready" && film.tier === "photos" ? (
+        <p className="text-sm leading-6 text-mist">Your enhanced photos are ready. We&apos;ll share the files from the studio if they are not attached here yet.</p>
       ) : null}
       {film.status === "ready" && film.tier === "preview" ? (
         <div className="grid gap-3">
@@ -296,7 +282,7 @@ function FilmRow({
           {film.upgraded ? (
             <p className="text-sm font-semibold text-aqua">Your 1080p film is in your films list.</p>
           ) : (
-            <UpgradeButton film={film} session={session} demo={demo} onDone={onChange} />
+            <UpgradeButton film={film} session={session} onDone={onChange} />
           )}
         </div>
       ) : null}
@@ -320,7 +306,7 @@ function FilmRow({
               </a>
             ) : null}
           </div>
-          <AddonPanel film={film} vertical={vertical} music={music} session={session} demo={demo} onChange={onChange} />
+          <AddonPanel film={film} vertical={vertical} music={music} session={session} onChange={onChange} />
         </>
       ) : null}
     </li>
@@ -409,14 +395,12 @@ function AddonPanel({
   vertical,
   music,
   session,
-  demo,
   onChange,
 }: {
   film: Film;
   vertical: Film | null;
   music: Film | null;
   session: Session;
-  demo: boolean;
   onChange: () => Promise<void>;
 }) {
   return (
@@ -434,17 +418,14 @@ function AddonPanel({
                   {job?.status === "failed" ? (
                     <p className="text-sm text-danger">The last attempt didn&apos;t finish. You can run it again at no charge.</p>
                   ) : null}
-                  <AddonButton film={film} addon={addon} session={session} demo={demo} retry={Boolean(job)} onDone={onChange} />
+                  <AddonButton film={film} addon={addon} session={session} retry={Boolean(job)} onDone={onChange} />
                 </>
               ) : job.status === "ready" ? (
                 <p className="text-sm font-semibold text-aqua">
                   ✓ {addon === "vertical" ? "Ready. Switch to TikTok / Reels above." : "Added to your films."}
                 </p>
               ) : (
-                <>
-                  <RenderStatus film={job} />
-                  {demo ? <CancelButton film={job} demo={demo} onDone={onChange} /> : null}
-                </>
+                <RenderStatus film={job} />
               )}
             </div>
           );
@@ -458,14 +439,12 @@ function AddonButton({
   film,
   addon,
   session,
-  demo,
   retry,
   onDone,
 }: {
   film: Film;
   addon: Addon;
   session: Session;
-  demo: boolean;
   retry: boolean;
   onDone: () => Promise<void>;
 }) {
@@ -498,10 +477,8 @@ function AddonButton({
   }
 
   const label = retry
-    ? "Try again"
-    : demo
-      ? `Add ${addon === "vertical" ? "vertical cut" : "music"} (demo, no charge)`
-      : `Add ${addon === "vertical" ? "vertical cut" : "music"} · ${ADDON_PRICES[addon]}`;
+    ? `Try again · ${ADDON_PRICES[addon]}`
+    : `Add ${addon === "vertical" ? "vertical cut" : "music"} · ${ADDON_PRICES[addon]}`;
   return (
     <div className="grid gap-2">
       <button
@@ -521,53 +498,12 @@ function AddonButton({
   );
 }
 
-function RetryFullFilm({ previewId, session, onDone }: { previewId: string; session: Session; onDone: () => Promise<void> }) {
+function CancelButton({ film, onDone }: { film: Film; onDone: () => Promise<void> }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  async function retry() {
-    setBusy(true);
-    setError(null);
-    const response = await fetch("/api/host/upgrade", {
-      method: "POST",
-      headers: { "Content-Type": "application/json", Authorization: `Bearer ${await accessToken(session)}` },
-      body: JSON.stringify({ preview_id: previewId }),
-    }).catch(() => null);
-    const body = (await response?.json().catch(() => null)) as { error?: string } | null;
-    setBusy(false);
-    if (!response?.ok) setError(body?.error ?? "We couldn't restart it. Try again.");
-    await onDone();
-  }
-  return (
-    <div className="grid gap-2">
-      <button
-        type="button"
-        onClick={() => void retry()}
-        disabled={busy}
-        className="inline-flex min-h-11 w-fit items-center gap-2 rounded-xl border border-coral/60 px-4 text-sm font-semibold text-white transition hover:bg-coral hover:text-navy-deep disabled:cursor-wait disabled:opacity-70"
-      >
-        {busy ? "Restarting…" : "Try again (demo)"}
-      </button>
-      {error ? (
-        <p role="alert" className="text-sm text-danger">
-          {error}
-        </p>
-      ) : null}
-    </div>
-  );
-}
-
-function CancelButton({ film, demo, onDone }: { film: Film; demo: boolean; onDone: () => Promise<void> }) {
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const started = film.status === "processing";
 
   async function cancel() {
-    const warning =
-      film.tier === "preview" && !demo
-        ? started
-          ? "Cancel this preview? It has already started, so it still counts as your free preview."
-          : "Cancel this preview? You can request a new one afterwards."
-        : "Cancel this film?";
+    const warning = "Cancel this preview?";
     if (!window.confirm(warning)) return;
     setBusy(true);
     setError(null);
@@ -607,12 +543,10 @@ function CancelButton({ film, demo, onDone }: { film: Film; demo: boolean; onDon
 function UpgradeButton({
   film,
   session,
-  demo,
   onDone,
 }: {
   film: Film;
   session: Session;
-  demo: boolean;
   onDone: () => Promise<void>;
 }) {
   const [state, setState] = useState<{ kind: "idle" } | { kind: "busy" } | { kind: "error"; message: string }>({
@@ -651,11 +585,7 @@ function UpgradeButton({
         disabled={state.kind === "busy"}
         className="inline-flex min-h-12 w-fit items-center gap-2 rounded-xl bg-coral px-5 text-sm font-bold text-navy-deep transition hover:bg-coral-light disabled:cursor-wait disabled:opacity-70"
       >
-        {state.kind === "busy"
-          ? "Starting…"
-          : demo
-            ? "Make the 1080p film (demo, no charge)"
-            : `Get the 1080p film · ${DEFAULT_OFFER_PRICE}`}
+        {state.kind === "busy" ? "Starting…" : `Get the 1080p film · ${DEFAULT_OFFER_PRICE}`}
         <span aria-hidden="true">→</span>
       </button>
       {state.kind === "error" ? (
@@ -768,19 +698,16 @@ async function prepareImage(file: File): Promise<Blob> {
   }
 }
 
-function PreviewRequest({
+function OrderRequest({
   session,
   firstName,
-  demo,
-  onQueued,
 }: {
   session: Session;
   firstName: string;
-  demo: boolean;
-  onQueued: () => Promise<void>;
 }) {
   const [listing, setListing] = useState("");
   const [source, setSource] = useState<ListingSource>(preferredSource(session));
+  const [tier, setTier] = useState<OrderTier>("full");
   const info = SOURCE_INFO[source];
   const [photos, setPhotos] = useState<Picked[]>([]);
   const [rights, setRights] = useState(false);
@@ -788,7 +715,6 @@ function PreviewRequest({
     | { kind: "idle" }
     | { kind: "sending"; step: string }
     | { kind: "error"; message: string }
-    | { kind: "done"; message: string }
   >({ kind: "idle" });
   const inputRef = useRef<HTMLInputElement>(null);
 
@@ -875,8 +801,9 @@ function PreviewRequest({
       setState({ kind: "error", message: `Paste the full link to your ${info.noun} listing, like ${info.example}.` });
       return;
     }
-    if (photos.length < HOST_MIN_PHOTOS) {
-      setState({ kind: "error", message: `Add at least ${HOST_MIN_PHOTOS} photos of your place.` });
+    const minPhotos = tier === "photos" ? 1 : HOST_MIN_PHOTOS;
+    if (photos.length < minPhotos) {
+      setState({ kind: "error", message: `Add at least ${minPhotos} photo${minPhotos === 1 ? "" : "s"} of your place.` });
       return;
     }
 
@@ -910,8 +837,8 @@ function PreviewRequest({
         paths.push(path);
       }
 
-      setState({ kind: "sending", step: "Queuing your preview…" });
-      const response = await fetch("/api/host/preview", {
+      setState({ kind: "sending", step: "Opening checkout…" });
+      const response = await fetch("/api/host/order", {
         method: "POST",
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${await accessToken(session)}` },
         body: JSON.stringify({
@@ -920,23 +847,20 @@ function PreviewRequest({
           photo_paths: paths,
           photo_labels: photos.map((p) => p.label),
           name: firstName || null,
+          tier,
         }),
       });
-      const body = (await response.json().catch(() => null)) as { error?: string } | null;
-      if (!response.ok) {
-        setState({ kind: "error", message: body?.error ?? "We couldn't queue your preview. Try again." });
+      const body = (await response.json().catch(() => null)) as { checkout_url?: string; error?: string } | null;
+      if (body?.checkout_url) {
+        try {
+          sessionStorage.removeItem(PENDING_LISTING_KEY);
+        } catch {
+          /* ignore */
+        }
+        window.location.assign(body.checkout_url);
         return;
       }
-      try {
-        sessionStorage.removeItem(PENDING_LISTING_KEY);
-      } catch {
-        /* ignore */
-      }
-      setPhotos([]);
-      setListing("");
-      setRights(false);
-      setState(demo ? { kind: "done", message: "Preview queued. You can queue another below." } : { kind: "idle" });
-      await onQueued();
+      setState({ kind: "error", message: body?.error ?? "We couldn't open checkout. Try again." });
     } catch {
       setState({ kind: "error", message: "We couldn't reach TourCut. Check your connection and try again." });
     }
@@ -948,14 +872,44 @@ function PreviewRequest({
   return (
     <section className={card} aria-labelledby="request-heading">
       <h2 id="request-heading" className="text-xl font-bold text-white">
-        {demo ? "Make a demo preview" : "Get your free preview film"}
+        Order a listing film
       </h2>
       <p className="mt-2 text-sm leading-6 text-mist">
-        Paste your listing link and grab its photos, or add {HOST_MIN_PHOTOS} to {HOST_MAX_PHOTOS} of your own. We open on
-        the exterior, move through the living spaces and cozy details, and close on a golden-hour hero shot.{" "}
-        {demo ? "Demo accounts can make as many previews as needed." : "One free preview per account."}
+        Paste your listing link and grab its photos, or add your own. Choose a 1080p walkthrough film or a photo-enhance
+        package, then pay at checkout. Watch the sample film on the homepage if you want to see the style first.
       </p>
       <form onSubmit={submit} noValidate className="mt-6 grid gap-4">
+        <fieldset className="grid gap-2">
+          <legend className="mb-1.5 text-xs font-semibold text-mist">What do you want?</legend>
+          <div role="radiogroup" className="flex flex-wrap gap-2">
+            {(
+              [
+                { id: "full" as const, label: `1080p film · ${DEFAULT_OFFER_PRICE}` },
+                { id: "photos" as const, label: `Photo enhance · ${PHOTOS_PRICE}` },
+              ] as const
+            ).map((option) => (
+              <label
+                key={option.id}
+                className={`cursor-pointer rounded-xl border px-4 py-2.5 text-sm font-semibold transition has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-coral ${
+                  tier === option.id ? "border-coral bg-coral/15 text-white" : "border-white/15 text-mist hover:border-white/40"
+                }`}
+              >
+                <input
+                  type="radio"
+                  name="tier"
+                  value={option.id}
+                  checked={tier === option.id}
+                  onChange={() => {
+                    setTier(option.id);
+                    if (state.kind === "error") setState({ kind: "idle" });
+                  }}
+                  className="sr-only"
+                />
+                {option.label}
+              </label>
+            ))}
+          </div>
+        </fieldset>
         <fieldset className="grid gap-2">
           <legend className="mb-1.5 text-xs font-semibold text-mist">Where is your listing?</legend>
           <div role="radiogroup" className="flex flex-wrap gap-2">
@@ -1072,16 +1026,12 @@ function PreviewRequest({
         {state.kind === "sending" ? (
           <p role="status" className="text-sm text-mist">{state.step}</p>
         ) : null}
-        {state.kind === "done" ? (
-          <p role="status" className="text-sm text-aqua">{state.message}</p>
-        ) : null}
-
         <button
           type="submit"
           disabled={sending}
           className="inline-flex min-h-13 items-center justify-center gap-2 rounded-xl bg-coral px-6 text-base font-bold text-navy-deep transition hover:bg-coral-light disabled:cursor-wait disabled:opacity-70"
         >
-          {sending ? "Working…" : demo ? "Cut a demo preview" : "Cut my free preview"} <span aria-hidden="true">→</span>
+          {sending ? "Working…" : tier === "photos" ? "Pay for photo enhance" : "Pay for my 1080p film"} <span aria-hidden="true">→</span>
         </button>
       </form>
     </section>

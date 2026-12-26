@@ -14,7 +14,7 @@ import { SHOWCASE, type Still } from "@/lib/showcase";
 export const metadata: Metadata = {
   title: "TourCut — Cinematic listing films for Airbnb, VRBO and MLS listings",
   description:
-    "Paste your Airbnb, VRBO or MLS link and get a cinematic walkthrough film cut from your listing photos, in 16:9 and 9:16 for TikTok and Reels. No videographer, no shoot day, no blocked nights. Your first film is free.",
+    "Paste your Airbnb, VRBO or MLS link and get a cinematic walkthrough film cut from your listing photos, in 16:9 and 9:16 for TikTok and Reels. No videographer, no shoot day, no blocked nights.",
 };
 
 const btnPrimary =
@@ -78,10 +78,10 @@ function Hero() {
         </p>
         <div className="mt-9 flex flex-col items-center gap-4">
           <a href="#get-started" className={btnPrimary}>
-            Get my free film <span aria-hidden="true">→</span>
+            Order my film <span aria-hidden="true">→</span>
           </a>
           <p className="text-xs text-slate">
-            First film free · Watermarked preview · No card needed
+            Watch the sample film · Pay at checkout · 1080p master
           </p>
         </div>
       </div>
@@ -99,7 +99,7 @@ function StatStrip() {
     { value: "1 link", label: "all we need from you" },
     { value: "0", label: "shoot days or blocked nights" },
     { value: "1080p", label: "master film, yours to post" },
-    { value: "$0", label: "for your first film" },
+    { value: DEFAULT_OFFER_PRICE.replace(" CAD", ""), label: "per listing film" },
   ];
   return (
     <section aria-label="TourCut at a glance" className="border-y border-sand-deep bg-cream px-4 py-12 sm:px-6 lg:px-8">
@@ -172,9 +172,9 @@ function WhatYouGet() {
           visual={<ClosingLineVisual />}
         />
         <FeatureCard
-          label="Preview page"
-          title="A private preview link"
-          body="Watch your watermarked film on its own page before you decide. License the full master when you love it."
+          label="Sample film"
+          title="See a finished walkthrough"
+          body="Watch the sample film on this page, then order the unwatermarked 1080p master cut from your own listing photos."
           visual={<PreviewVisual />}
         />
       </div>
@@ -274,18 +274,18 @@ function PreviewVisual() {
           <span className="h-2 w-2 rounded-full bg-sand-deep" />
           <span className="h-2 w-2 rounded-full bg-sand-deep" />
           <span className="ml-2 truncate rounded bg-sand px-2 py-0.5 text-[0.6rem] text-slate">
-            tourcut…/preview/your-listing
+            tourcut…/films/sample
           </span>
         </div>
         <div className="relative aspect-video">
           <Photo still={SHOWCASE.stills.hotTub} sizes="384px" />
           <span className="absolute right-2 top-2 flex items-center gap-1 rounded bg-navy-deep/60 px-1.5 py-0.5 text-[0.55rem] font-semibold text-white/90">
-            <LogoMark className="h-3 w-3" /> PREVIEW
+            <LogoMark className="h-3 w-3" /> SAMPLE
           </span>
         </div>
         <div className="flex items-center justify-between px-3 py-2.5">
           <span className="text-[0.7rem] font-semibold text-navy">Your listing film</span>
-          <span className="rounded-md bg-coral px-2 py-1 text-[0.6rem] font-bold text-navy-deep">License master</span>
+          <span className="rounded-md bg-coral px-2 py-1 text-[0.6rem] font-bold text-navy-deep">Order film</span>
         </div>
       </div>
     </div>
@@ -297,7 +297,7 @@ function PreviewVisual() {
 function HowItWorks() {
   const steps = [
     {
-      title: "Create your free account",
+      title: "Create your account",
       body: "Add your Airbnb, VRBO or MLS link and 3 to 12 of your best photos. The ones already on your listing are perfect.",
     },
     {
@@ -305,8 +305,8 @@ function HowItWorks() {
       body: "Your photos are graded, paced and cut into a walkthrough with your closing line at the end.",
     },
     {
-      title: "Preview, then post",
-      body: "Watch the watermarked preview in your account. License the 1080p master and post it to Instagram, TikTok, YouTube or your own site.",
+      title: "Pay, then post",
+      body: "Checkout opens after you add your photos. When the 1080p master is ready, download it and post it to Instagram, TikTok, YouTube or your own site.",
     },
   ];
   return (
@@ -353,7 +353,7 @@ function HowItWorks() {
       </ol>
       <div className="mt-12 text-center">
         <a href="#get-started" className={btnPrimary}>
-          Get my free film <span aria-hidden="true">→</span>
+          Order my film <span aria-hidden="true">→</span>
         </a>
       </div>
     </section>
@@ -379,9 +379,9 @@ function Compare() {
     { label: "What you provide", shoot: "Access to the property", tourcut: "Your listing link" },
     { label: "Blocked nights for filming", shoot: "Usually, to stage and shoot", tourcut: "None" },
     { label: "Scheduling", shoot: "Book around guests and weather", tourcut: "Not needed" },
-    { label: "Try before you pay", shoot: <Cross />, tourcut: <Check /> },
+    { label: "Sample film to watch first", shoot: <Cross />, tourcut: <Check /> },
     { label: "New photos, new film", shoot: "Another visit", tourcut: "Re-cut from new photos" },
-    { label: "Cost", shoot: "Shoot fee, plus travel", tourcut: `First film free, then ${DEFAULT_OFFER_PRICE}` },
+    { label: "Cost", shoot: "Shoot fee, plus travel", tourcut: DEFAULT_OFFER_PRICE },
   ];
   return (
     <section id="compare" className="scroll-mt-20 px-4 py-24 sm:px-6 lg:px-8">
@@ -662,22 +662,22 @@ function AddOnCard({ price, title, tag, body, icon }: { price: string; title: st
 function Pricing() {
   return (
     <section id="pricing" className="scroll-mt-20 px-4 py-24 sm:px-6 lg:px-8">
-      <SectionHeading kicker="Pricing" sub="See your film before you spend a dollar.">
+      <SectionHeading kicker="Pricing" sub="Watch the sample film, then order the master for your listing.">
         Simple, <Highlight>per listing</Highlight>.
       </SectionHeading>
 
       <div className="mx-auto mt-14 grid max-w-4xl gap-6 md:grid-cols-2">
         <PriceCard
-          name="Free preview"
-          price="$0"
-          per="first film"
+          name="Photo enhance"
+          price="$49 CAD"
+          per="per listing"
           points={[
-            "One listing film from your Airbnb, VRBO or MLS link",
-            "Watermarked preview on a private page",
-            "Every bedroom and washroom included",
-            "No card needed",
+            "Retouched listing photos, no film",
+            "1 to 12 photos from your Airbnb, VRBO or MLS listing",
+            "Ready to post on your listing and socials",
+            "Pay at checkout",
           ]}
-          cta="Get my free film"
+          cta="Order photo enhance"
         />
         <PriceCard
           featured
@@ -690,7 +690,7 @@ function Pricing() {
             "Post it on socials, YouTube and your booking site",
             "Add a TikTok / Reels cut or music any time",
           ]}
-          cta="Start with a free preview"
+          cta="Order the 1080p film"
         />
       </div>
       <p className="mx-auto mt-8 max-w-xl text-center text-sm text-slate">
@@ -771,7 +771,7 @@ function PriceCard({
 const FAQS: { q: string; a: string }[] = [
   {
     q: "What do I need to send you?",
-    a: "A free account, the link to your Airbnb, VRBO or MLS listing and 3 to 12 photos of your place. For Airbnb we can grab the photos from your listing for you. We never change the property itself.",
+    a: "An account, the link to your Airbnb, VRBO or MLS listing and 3 to 12 photos of your place. For Airbnb we can grab the photos from your listing for you. We never change the property itself.",
   },
   {
     q: "Does anyone need to visit my property?",
@@ -782,8 +782,8 @@ const FAQS: { q: string; a: string }[] = [
     a: "Your film covers every bedroom and washroom in your listing photos, along with the living spaces and outdoor areas. Better photos make a better film.",
   },
   {
-    q: "What's the difference between the preview and the full film?",
-    a: `The free preview is a watermarked 720p cut with no sound, and it plays on a private page. The full film (${DEFAULT_OFFER_PRICE}) is the unwatermarked 1080p master MP4 that you can post anywhere.`,
+    q: "Can I watch a film before I order?",
+    a: `Yes. The sample walkthrough on this page shows the style. The film you order (${DEFAULT_OFFER_PRICE}) is the unwatermarked 1080p master MP4 cut from your listing photos, ready to post anywhere.`,
   },
   {
     q: "Where can I use my film?",
@@ -799,7 +799,7 @@ const FAQS: { q: string; a: string }[] = [
   },
   {
     q: "I manage several properties. Is there a better rate?",
-    a: "Yes. If you host or co-host five or more listings, request a free film for one of them and ask about portfolio pricing.",
+    a: "Yes. If you host or co-host five or more listings, order a film for one of them and ask about portfolio pricing.",
   },
 ];
 
@@ -843,7 +843,7 @@ function GetStarted() {
           <span className="text-coral">with a film?</span>
         </h2>
         <p className="mx-auto mt-5 max-w-lg text-base leading-7 text-mist">
-          Create a free account, add your Airbnb, VRBO or MLS link and a few photos, and we&apos;ll cut your first film free: a watermarked preview in your account.
+          Create an account, add your Airbnb, VRBO or MLS link and a few photos, then pay at checkout for your 1080p film.
         </p>
         <div className="mx-auto mt-10 max-w-2xl rounded-3xl border border-white/10 bg-navy/70 p-6 backdrop-blur-md sm:p-8">
           <HostAuthForm tone="dark" withListing />

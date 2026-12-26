@@ -1,5 +1,5 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
-import { triggerRender } from "@/lib/render";
+import { startPaidFulfilment } from "@/lib/paid-order";
 import { createAdminSupabase } from "@/lib/supabase";
 
 /** Price of the 1080p film in cents (CAD unless TOURCUT_FILM_CURRENCY says otherwise). */
@@ -12,6 +12,14 @@ export function filmPrice(): { cents: number; currency: string; label: string } 
 
 export type Addon = "vertical" | "music";
 export const ADDONS: Addon[] = ["vertical", "music"];
+
+/** Photo-enhance package price in cents (same currency as the film). Default $49 CAD. */
+export function photosPrice(): { cents: number; currency: string; label: string } {
+  const cents = Number.parseInt(process.env.TOURCUT_PHOTOS_PRICE_CENTS ?? "", 10);
+  const amount = Number.isFinite(cents) && cents >= 100 ? cents : 4900;
+  const currency = (process.env.TOURCUT_FILM_CURRENCY ?? "cad").toLowerCase();
+  return { cents: amount, currency, label: `$${(amount / 100).toFixed(0)} ${currency.toUpperCase()}` };
+}
 
 /** Add-on prices in cents (same currency as the film). Vertical $79, music $29 by default. */
 export function addonPrice(addon: Addon): { cents: number; currency: string; label: string; name: string; description: string } {
@@ -60,12 +68,14 @@ export type CheckoutSession = {
 };
 
 /**
- * Queues the 1080p film for a paid Checkout session. Idempotent: the database keeps one
- * full film per preview, so the success redirect and the webhook can both call this.
+ * Queues the paid job for a Checkout session. Idempotent: the database keeps one
+ * job per order / preview / add-on, so the success redirect and the webhook can both call this.
+ * Pivot webhook failures are logged and do not fail fulfilment.
  */
 export async function fulfilCheckout(session: CheckoutSession): Promise<{ ok: boolean; jobId?: string; error?: string }> {
   if (session.payment_status !== "paid") return { ok: false, error: "not_paid" };
   if (session.metadata?.kind === "addon") return fulfilAddon(session);
+  if (session.metadata?.kind === "order") return fulfilPaidOrder(session);
   const previewId = session.metadata?.preview_id ?? session.client_reference_id ?? "";
   const ownerId = session.metadata?.owner_id ?? "";
   if (!previewId || !ownerId) return { ok: false, error: "missing_metadata" };
@@ -81,8 +91,29 @@ export async function fulfilCheckout(session: CheckoutSession): Promise<{ ok: bo
     console.error("create_full_film failed", error.message);
     return { ok: false, error: error.message };
   }
-  await triggerRender();
-  return { ok: true, jobId: data as string };
+  const jobId = data as string;
+  await startPaidFulfilment(jobId);
+  return { ok: true, jobId };
+}
+
+async function fulfilPaidOrder(session: CheckoutSession): Promise<{ ok: boolean; jobId?: string; error?: string }> {
+  const orderId = session.metadata?.order_id ?? session.client_reference_id ?? "";
+  const ownerId = session.metadata?.owner_id ?? "";
+  if (!orderId || !ownerId) return { ok: false, error: "missing_metadata" };
+  const admin = createAdminSupabase();
+  if (!admin) return { ok: false, error: "no_service_key" };
+  const { data, error } = await admin.rpc("create_paid_job", {
+    p_order_id: orderId,
+    p_owner: ownerId,
+    p_stripe_session: session.id,
+  });
+  if (error) {
+    console.error("create_paid_job failed", error.message);
+    return { ok: false, error: error.message };
+  }
+  const jobId = data as string;
+  await startPaidFulfilment(jobId);
+  return { ok: true, jobId };
 }
 
 /** Verifies a Stripe-Signature header (v1 scheme, 5 minute tolerance). */
@@ -119,6 +150,7 @@ async function fulfilAddon(session: CheckoutSession): Promise<{ ok: boolean; job
     console.error("create_addon failed", error.message);
     return { ok: false, error: error.message };
   }
-  await triggerRender();
-  return { ok: true, jobId: data as string };
+  const jobId = data as string;
+  await startPaidFulfilment(jobId);
+  return { ok: true, jobId };
 }
