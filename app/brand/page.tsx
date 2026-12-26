@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Image from "next/image";
 import Link from "next/link";
 import { LogoMark } from "@/components/brand-logo";
+import { SiteFooter } from "@/components/landing/site-footer";
 
 export const metadata: Metadata = {
   title: "Brand guide — TourCut",
@@ -118,6 +119,7 @@ export default function BrandPage() {
           </div>
         </section>
       </main>
+      <SiteFooter />
     </div>
   );
 }

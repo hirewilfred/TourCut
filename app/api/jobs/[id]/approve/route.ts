@@ -1,7 +1,7 @@
 import { connection } from "next/server";
 import { validateApprove } from "@/lib/approve";
 import { isPasscodeRequired, isStudioUnlocked } from "@/lib/auth";
-import { json, requestOrigin } from "@/lib/http";
+import { checkoutOrigin, json } from "@/lib/http";
 import { approveAndPitch } from "@/lib/jobs";
 
 const JOB_ID =
@@ -36,7 +36,7 @@ export async function POST(
   const approval = validateApprove(body);
   if (!approval.ok) return json({ error: approval.error }, 400);
 
-  const result = await approveAndPitch(id, approval.value, requestOrigin(request));
+  const result = await approveAndPitch(id, approval.value, checkoutOrigin(request));
   if (!result.ok) return json({ error: result.message }, result.status);
 
   return json({

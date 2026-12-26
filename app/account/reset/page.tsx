@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { BrandLogo } from "@/components/brand-logo";
 import { ResetPassword } from "@/components/host/reset-password";
+import { DarkLegalFooter } from "@/components/landing/site-footer";
 
 export const metadata: Metadata = {
   title: "Reset your password — TourCut",
@@ -20,6 +21,7 @@ export default function ResetPage() {
       <main className="mx-auto w-full max-w-xl px-4 pb-20 sm:px-6">
         <ResetPassword />
       </main>
+      <DarkLegalFooter />
     </div>
   );
 }

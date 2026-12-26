@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import { Montserrat } from "next/font/google";
+import { canonicalAppUrl } from "@/lib/http";
 import "./globals.css";
 
 // Brand typeface (variable font: Regular, Medium, SemiBold and Bold all load from one file).
@@ -10,6 +11,7 @@ const montserrat = Montserrat({
 });
 
 export const metadata: Metadata = {
+  metadataBase: new URL(canonicalAppUrl()),
   title: "TourCut — Cinematic listing films for Airbnb hosts",
   description:
     "Paste your Airbnb link and get a cinematic walkthrough film cut from your listing photos. No videographer, no shoot day.",

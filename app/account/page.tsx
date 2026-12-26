@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { HostApp } from "@/components/host/host-app";
 import { BrandLogo } from "@/components/brand-logo";
+import { DarkLegalFooter } from "@/components/landing/site-footer";
 
 export const metadata: Metadata = {
   title: "Your films — TourCut",
@@ -21,6 +22,7 @@ export default function AccountPage() {
       <main className="mx-auto w-full max-w-4xl px-4 pb-20 sm:px-6">
         <HostApp />
       </main>
+      <DarkLegalFooter />
     </div>
   );
 }

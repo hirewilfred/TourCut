@@ -12,6 +12,7 @@ The UI follows the TourCut brand guide in [`brand/`](./brand/README.md): navy, c
 - `/account` is the host area: log in, add the Airbnb link and photos, pay for a 1080p film or photo-enhance package, and watch it under "My films".
 - `/studio` is the studio desk (noindex, optionally gated by `STUDIO_PASSCODE`).
 - `/preview/[slug]` is the public preview page for already-rendered films. Shared links keep working.
+- `/privacy`, `/terms` and `/contact` are the public legal and support pages. Support email: `agreco@getcrewforgeai.com`.
 
 ## Host accounts and paid orders
 
@@ -46,7 +47,7 @@ cp .env.example .env.local
 npm run dev
 ```
 
-Environment variables are documented in `.env.example`. `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` fall back to the TourCut Supabase project when unset. The schema (table, buckets, storage policies, host functions) is in `supabase/migrations/`.
+Environment variables are documented in `.env.example`. `NEXT_PUBLIC_APP_URL` should be `https://www.tourcut.app` in production so Checkout return links stay on the live domain. `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` fall back to the TourCut Supabase project when unset. The schema (table, buckets, storage policies, host functions) is in `supabase/migrations/`.
 
 `PIVOT_WEBHOOK_URL` receives paid-order handoffs (`event: "paid_order"`). Set `PIVOT_WEBHOOK_SECRET` as well so the request includes `Authorization: Bearer …`. Approval still notifies Pivot with `event_type: "approve_and_pitch"` when both webhook variables are set. If the paid-order webhook is missing, paid jobs fall back to the GitHub Actions worker.
 

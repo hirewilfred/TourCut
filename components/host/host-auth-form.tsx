@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
 import { MIN_PASSWORD_LENGTH } from "@/lib/constants";
@@ -262,6 +263,17 @@ export function HostAuthForm({
             </button>
             <span className="mx-2" aria-hidden="true">·</span>
             1080p film · Pay at checkout
+            <span className="mt-2 block">
+              By creating an account you agree to the{" "}
+              <Link href="/terms" className="font-semibold underline underline-offset-4">
+                Terms
+              </Link>{" "}
+              and{" "}
+              <Link href="/privacy" className="font-semibold underline underline-offset-4">
+                Privacy Policy
+              </Link>
+              .
+            </span>
           </>
         ) : (
           <>

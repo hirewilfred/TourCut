@@ -1,7 +1,7 @@
 import { connection } from "next/server";
 import { HOST_MAX_PHOTOS, HOST_MIN_PHOTOS, MAX_ENHANCE_PHOTOS, MAX_HOST_NAME } from "@/lib/constants";
 import { type ListingSource, invalidListingMessage, isListingSource, listingUrlFor } from "@/lib/listing-source";
-import { json, requestOrigin } from "@/lib/http";
+import { checkoutOrigin, json } from "@/lib/http";
 import { createAdminSupabase, createUserSupabase } from "@/lib/supabase";
 import { filmPrice, photosPrice, stripe, stripeConfigured } from "@/lib/upgrade";
 
@@ -93,7 +93,7 @@ export async function POST(request: Request) {
   }
 
   const price = tier === "photos" ? photosPrice() : filmPrice();
-  const origin = requestOrigin(request);
+  const origin = checkoutOrigin(request);
   const params = new URLSearchParams({
     mode: "payment",
     "line_items[0][quantity]": "1",
