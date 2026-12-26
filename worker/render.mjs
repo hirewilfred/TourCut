@@ -268,7 +268,7 @@ async function aiClip(imageUrl, prompt, tier, out) {
 const MUSIC_STYLE =
   process.env.MUSIC_STYLE ||
   "warm upscale cinematic acoustic, soft piano and guitar, travel commercial, relaxed, 90 bpm, instrumental";
-const SITE_URL = process.env.SITE_URL || "https://tourcut-hazel.vercel.app";
+const SITE_URL = process.env.SITE_URL || "https://www.tourcut.app";
 
 async function sunoTrack(out) {
   if (!KIE_API_KEY) throw new Error("Music needs KIE_API_KEY.");

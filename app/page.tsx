@@ -1,12 +1,12 @@
 import type { Metadata } from "next";
 import Image from "next/image";
-import Link from "next/link";
 import type { ReactNode } from "react";
 import { LogoMark } from "@/components/brand-logo";
 import { HostAuthForm } from "@/components/host/host-auth-form";
 import { HeroFilm } from "@/components/landing/hero-film";
 import { Highlight, Kicker } from "@/components/landing/highlight";
 import { PlatformMarquee } from "@/components/landing/platform-marquee";
+import { SiteFooter } from "@/components/landing/site-footer";
 import { MobileCtaBar, SiteHeader } from "@/components/landing/site-header";
 import { DEFAULT_CLOSING_TEXT, DEFAULT_OFFER_PRICE } from "@/lib/constants";
 import { SHOWCASE, type Still } from "@/lib/showcase";
@@ -40,6 +40,7 @@ export default function LandingPage() {
         <Compare />
         <WhyVideo />
         <AddOns />
+        <PhotoEnhance />
         <Pricing />
         <Faq />
         <GetStarted />
@@ -657,6 +658,37 @@ function AddOnCard({ price, title, tag, body, icon }: { price: string; title: st
   );
 }
 
+/* ───────────────────────── Photo enhance before / after ───────────────────────── */
+
+function PhotoEnhance() {
+  return (
+    <section id="photo-enhance" className="scroll-mt-20 bg-cream px-4 py-24 sm:px-6 lg:px-8">
+      <SectionHeading
+        kicker="Photo enhance"
+        sub="Retouch the listing photos you already have. Same rooms, cleaner light, ready to post."
+      >
+        Before the film.
+        <br />
+        <Highlight>Sharper stills.</Highlight>
+      </SectionHeading>
+      <figure className="mx-auto mt-14 max-w-5xl overflow-hidden rounded-[1.75rem] border border-sand-deep bg-navy shadow-[0_40px_80px_-40px_rgba(11,37,64,0.55)]">
+        <div className="relative aspect-[16/9]">
+          <Image
+            src="/before-after.jpg"
+            alt="Kitchen listing photo before enhancement on the left and after TourCut photo enhance on the right"
+            fill
+            sizes="(min-width: 1024px) 1024px, 100vw"
+            className="object-cover"
+          />
+        </div>
+        <figcaption className="bg-cream px-5 py-4 text-center text-xs text-slate">
+          Illustrative before and after. Your package uses your own listing photos.
+        </figcaption>
+      </figure>
+    </section>
+  );
+}
+
 /* ───────────────────────── Pricing ───────────────────────── */
 
 function Pricing() {
@@ -853,37 +885,3 @@ function GetStarted() {
   );
 }
 
-/* ───────────────────────── Footer ───────────────────────── */
-
-function SiteFooter() {
-  return (
-    <footer className="border-t border-sand-deep bg-sand px-4 py-12 sm:px-6 lg:px-8">
-      <div className="mx-auto flex max-w-6xl flex-col gap-8 md:flex-row md:items-start md:justify-between">
-        <div className="max-w-xs">
-          <Link href="/" className="flex items-center gap-2 text-navy" aria-label="TourCut home">
-            <LogoMark className="h-8 w-8" />
-            <span aria-hidden="true" className="text-xl font-bold tracking-tight">
-              Tour<span className="text-coral-ink">cut</span>
-            </span>
-          </Link>
-          <p className="mt-3 text-sm leading-6 text-slate">
-            Cinematic listing films for Airbnb and VRBO hosts and real estate agents, cut from the photos you already have.
-          </p>
-        </div>
-        <nav aria-label="Footer" className="grid grid-cols-2 gap-x-12 gap-y-3 text-sm text-slate">
-          <a href="#how-it-works" className="hover:text-navy">How it works</a>
-          <a href="#pricing" className="hover:text-navy">Pricing</a>
-          <a href="#what-you-get" className="hover:text-navy">What you get</a>
-          <a href="#faq" className="hover:text-navy">FAQ</a>
-          <a href="#compare" className="hover:text-navy">Compare</a>
-          <Link href="/brand" className="hover:text-navy">Brand guide</Link>
-        </nav>
-      </div>
-      <p className="mx-auto mt-10 max-w-6xl border-t border-sand-deep pt-6 text-xs text-slate">
-        © TourCut. Airbnb is a trademark of Airbnb, Inc. Vrbo is a trademark of Expedia, Inc. MLS® and REALTOR® are
-        trademarks controlled by The Canadian Real Estate Association (CREA) and the National Association of REALTORS®.
-        TourCut is not affiliated with or endorsed by any of them. Photos of sample stays are illustrative.
-      </p>
-    </footer>
-  );
-}

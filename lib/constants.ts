@@ -1,5 +1,7 @@
 export const DEFAULT_CLOSING_TEXT = "Your next getaway starts here.";
 export const DEFAULT_OFFER_PRICE = "$249 CAD";
+export const SUPPORT_EMAIL = "agreco@getcrewforgeai.com";
+export const CANONICAL_APP_URL = "https://www.tourcut.app";
 
 export const MAX_LISTINGS_PER_COMMISSION = 20;
 export const MAX_CLOSING_TEXT = 180;

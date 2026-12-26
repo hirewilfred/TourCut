@@ -1,5 +1,5 @@
 import { connection } from "next/server";
-import { json, requestOrigin } from "@/lib/http";
+import { checkoutOrigin, json } from "@/lib/http";
 import { createUserSupabase } from "@/lib/supabase";
 import { filmPrice, stripe, stripeConfigured } from "@/lib/upgrade";
 
@@ -47,7 +47,7 @@ export async function POST(request: Request) {
   }
 
   const price = filmPrice();
-  const origin = requestOrigin(request);
+  const origin = checkoutOrigin(request);
   const params = new URLSearchParams({
     mode: "payment",
     "line_items[0][quantity]": "1",
